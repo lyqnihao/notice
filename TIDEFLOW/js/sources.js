@@ -295,6 +295,17 @@ let _lunaCfg = null, _lunaCfgAt = 0, _lunaCfgUrl = null, _lunaPool = null, _luna
 
 function lunaRelay(url) { return LUNATV_RELAY + encodeURIComponent(url); }
 
+/* 采集站取数：自建线路优先直连（多数采集站允许跨域），失败再走中转兜底 */
+async function siteFetch(site, url, timeout) {
+  if (site && site.direct) {
+    try {
+      const r = await fetchWithTimeout(url, timeout);
+      if (r.ok) return r;
+    } catch (e) { /* 直连失败，转中转 */ }
+  }
+  return fetchWithTimeout(lunaRelay(url), timeout);
+}
+
 /* ==================== m3u / m3u8 直链清单源（IPTV 直播 / 展平直链） ==================== */
 const M3U_URL_KEY = 'tideflow_m3u_urls_v1';
 const M3U_CACHE_MS = 2 * 3600 * 1000;
@@ -339,7 +350,7 @@ function parseM3u(text, meta) {
           title, desc: group + ' · 直链直播源',
           thumb: cur.attrs.logo || '',
           direct: url, needResolve: false,
-          source: meta.name, sourceId: meta.prefix, nsfw: !!meta.nsfw,
+          source: meta.name, sourceId: meta.sourceId || meta.prefix || meta.id || '', nsfw: !!meta.nsfw,
           tags: ['直播', group].filter(Boolean),
           actors: [], studio: '', series: title, date: '', duration: 0,
           episodes: [{ label: '直播', url }],
@@ -409,10 +420,139 @@ function registerM3uSource(url, meta) {
   if (!ADAPTERS[id]) {
     const name = meta && meta.name ? meta.name : 'm3u ' + url.replace(/^https?:\/\//, '').split('/')[0];
     SOURCES.push({ id, name: '直播 · ' + name, type: 'm3u', desc: 'm3u/m3u8 直链清单 · ' + url.replace(/^https?:\/\//, ''), candidate: true, nsfw: !!(meta && meta.nsfw) });
-    ADAPTERS[id] = m3uAdapter(url, { id, name, nsfw: !!(meta && meta.nsfw) });
+    ADAPTERS[id] = m3uAdapter(url, { id, sourceId: id, name, nsfw: !!(meta && meta.nsfw) });
   }
   return id;
 }
+
+/* ==================== 手动添加的单条线路（苹果CMS / m3u 播放列表 / m3u8 直链） ==================== */
+const CUSTOM_SRC_KEY = 'tideflow_custom_sources_v1';
+
+function loadCustomSources() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(CUSTOM_SRC_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function saveCustomSources(list) {
+  try { localStorage.setItem(CUSTOM_SRC_KEY, JSON.stringify(list || [])); } catch (e) { /* ignore */ }
+}
+function customSrcId(type, url) {
+  const seed = String(type) + '|' + String(url);
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = ((h << 5) - h + seed.charCodeAt(i)) | 0;
+  return 'custom:' + Math.abs(h).toString(36);
+}
+/* NSFW 开启时线路名前加 🔞 标记（代码中不写敏感词，统一用该符号识别） */
+function customSrcName(name, nsfw) { return (nsfw ? '🔞 ' : '') + String(name || '未命名线路').trim(); }
+
+/* 单条直链（.m3u8 / .mp4）作为单个片目 */
+function singleLinkAdapter(url, meta) {
+  const title = (meta && meta.name) || url.split('/').pop() || '直链视频';
+  const srcName = (meta && meta.sourceName) || title;
+  let host = '';
+  try { host = new URL(url).host; } catch (e) { /* ignore */ }
+  const item = {
+    key: (meta && meta.id ? meta.id : 'link') + ':main',
+    id: url, title, desc: host + ' · 直链播放',
+    thumb: '', direct: url, needResolve: false,
+    source: srcName, sourceId: (meta && meta.id) || '',
+    nsfw: !!(meta && meta.nsfw),
+    tags: ['直链'], actors: [], studio: '', series: title, date: '', duration: 0,
+    episodes: [{ label: '正片', url }],
+    mime: 'video/mp4', categories: ['直链'],
+  };
+  return {
+    type: 'm3u',
+    async fetch(ctx) {
+      const page = ctx.page || 1;
+      const q = (ctx.query || '').trim().toLowerCase();
+      const cat = ctx.category || '';
+      let list = [item];
+      if (q) list = list.filter((it) => (it.title + ' ' + (it.tags || []).join(' ')).toLowerCase().includes(q));
+      if (cat && cat !== '全部') list = list.filter((it) => (it.categories || []).includes(cat));
+      this._total = list.length;
+      this._nextPage = 0;
+      const size = 15;
+      return list.slice((page - 1) * size, page * size);
+    },
+    async test() {
+      const t0 = performance.now();
+      const ok = await probeMediaUrl(url, 6000);
+      return { ok, latencyMs: Math.round(performance.now() - t0), count: ok ? 1 : 0, directOk: ok,
+        note: ok ? '直链可播 · 1 条' : '直链不可达 / 跨域受限' };
+    },
+  };
+}
+
+/* 注册一条手动线路：api=苹果CMS 接口，m3u=播放列表，link=m3u8 直链 */
+function registerCustomSource(rec) {
+  if (!rec || !rec.url) return '';
+  const type = rec.type === 'api' || rec.type === 'm3u' ? rec.type : 'link';
+  const id = rec.id || customSrcId(type, rec.url);
+  if (ADAPTERS[id]) return id;
+  const nm = customSrcName(rec.name, rec.nsfw);
+  const prefix = type === 'api' ? '自建 · ' : (type === 'm3u' ? '列表 · ' : '直链 · ');
+  const fullName = prefix + nm;
+  SOURCES.push({
+    id, name: fullName,
+    type: type === 'api' ? 'api' : 'm3u',
+    desc: (type === 'api' ? '苹果CMS 采集接口' : (type === 'm3u' ? 'm3u/m3u8 播放列表' : 'm3u8 单条直链')) +
+      ' · ' + String(rec.url).replace(/^https?:\/\//, '').slice(0, 60),
+    api: type === 'api' ? rec.url : '',
+    candidate: true, nsfw: !!rec.nsfw, custom: true,
+  });
+  if (type === 'api') ADAPTERS[id] = lunaSiteAdapter({ api: rec.url, direct: true, prefix: id, name: fullName });
+  else if (type === 'm3u') ADAPTERS[id] = m3uAdapter(rec.url, { id, sourceId: id, name: fullName, nsfw: !!rec.nsfw });
+  else ADAPTERS[id] = singleLinkAdapter(rec.url, { id, name: rec.name, sourceName: fullName, nsfw: !!rec.nsfw });
+  return id;
+}
+
+/* 新增一条手动线路：返回源 id（已存在则返回空串） */
+window.__CUSTOM_ADD__ = function (rec) {
+  if (!rec || !rec.url) return '';
+  let type = rec.type === 'api' || rec.type === 'm3u' ? rec.type : 'link';
+  const url = String(rec.url).trim();
+  // 按地址后缀自动纠正类型：.m3u8 直链 / .m3u 播放列表（苹果CMS 不可能以这两种后缀结尾）
+  if (/\.m3u8(\?|$)/i.test(url)) type = 'link';
+  else if (/\.m3u(\?|$)/i.test(url)) type = 'm3u';
+  const id = customSrcId(type, url);
+  if (SOURCES.some((s) => s.id === id)) return '';
+  const item = { id, name: String(rec.name || '').trim(), type, url, nsfw: !!rec.nsfw };
+  const arr = loadCustomSources();
+  arr.push(item);
+  saveCustomSources(arr);
+  registerCustomSource(item);
+  return id;
+};
+
+/* 启动时恢复已保存的手动线路 */
+window.__CUSTOM_LOAD_ALL__ = function () {
+  loadCustomSources().forEach((rec) => { try { registerCustomSource(rec); } catch (e) { /* 单条失败跳过 */ } });
+};
+
+/* 更新某条手动线路的 NSFW 状态（同步名称前缀与本地存储） */
+window.__CUSTOM_SET_NSFW__ = function (id, on) {
+  const arr = loadCustomSources();
+  const rec = arr.find((r) => (r.id || customSrcId(r.type, r.url)) === id);
+  if (rec) { rec.nsfw = !!on; saveCustomSources(arr); }
+  const def = SOURCES.find((s) => s.id === id);
+  if (def && def.custom && rec) {
+    const prefix = rec.type === 'api' ? '自建 · ' : (rec.type === 'm3u' ? '列表 · ' : '直链 · ');
+    def.nsfw = !!on;
+    def.name = prefix + customSrcName(rec.name, on); // 开启时自动加 🔞
+  }
+};
+
+/* 从源池移除某条手动线路（含本地存储与适配器） */
+window.__CUSTOM_REMOVE__ = function (id) {
+  const arr = loadCustomSources();
+  const idx = arr.findIndex((r) => (r.id || customSrcId(r.type, r.url)) === id);
+  if (idx > -1) { arr.splice(idx, 1); saveCustomSources(arr); }
+  delete ADAPTERS[id];
+  const i = SOURCES.findIndex((s) => s.id === id);
+  if (i > -1) SOURCES.splice(i, 1);
+};
 
 function loadStoredM3uUrls() {
   try { return JSON.parse(localStorage.getItem(M3U_URL_KEY) || '[]'); } catch (e) { return []; }
@@ -508,11 +648,12 @@ async function lunaPickPool() {
 
 /* 单个采集站适配器工厂 */
 function lunaSiteAdapter(site) {
+  const SP = site.prefix || ('luna:' + site.key); // 条目 key / sourceId 前缀
   async function fetchList(page, q) {
     // 搜索时加大 limit，避免匹配结果被 15 条截断（如多季剧只返回前几季）
     let u = site.api + (site.api.includes('?') ? '&' : '?') + 'ac=videolist&pg=' + page + '&limit=' + (q ? 40 : 15);
     if (q) u += '&wd=' + encodeURIComponent(q);
-    const res = await fetchWithTimeout(lunaRelay(u), CONFIG.requestTimeout);
+    const res = await siteFetch(site, u, CONFIG.requestTimeout);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
     return { list: Array.isArray(j.list) ? j.list : [], total: Number(j.total) || 0 };
@@ -520,6 +661,7 @@ function lunaSiteAdapter(site) {
   return {
     type: 'api',
     _api: site.api,
+    _direct: !!site.direct, // 自建线路：优先直连
     // 源分类前端过滤：多数采集站接口 tid 参数不生效（返回全部），改按数据里的 type_id / type_id_1 精确筛选
     async _fetchClassified(ctx, startPage) {
       const LIMIT = 50;
@@ -531,7 +673,7 @@ function lunaSiteAdapter(site) {
       let lastLen = 1;
       while (collected.length < wanted && p <= startPage + 5 && lastLen > 0) {
         let u = site.api + (site.api.includes('?') ? '&' : '?') + 'ac=videolist&pg=' + p + '&limit=' + LIMIT;
-        const res = await fetchWithTimeout(lunaRelay(u), CONFIG.requestTimeout);
+        const res = await siteFetch(site, u, CONFIG.requestTimeout);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const j = await res.json();
         const list = Array.isArray(j.list) ? j.list : [];
@@ -559,14 +701,14 @@ function lunaSiteAdapter(site) {
         const eps = lunaEpisodes(v).slice(0, 3000);
         if (!eps.length || !v.vod_name) continue;
         out.push({
-          key: 'luna:' + site.key + ':' + v.vod_id,
+          key: SP + ':' + v.vod_id,
           id: String(v.vod_id),
           title: v.vod_name,
           desc: lunaClean(v.vod_content || v.vod_blurb || '').slice(0, 200),
           thumb: String(v.vod_pic || '').replace(/^http:\/\//, 'https://'),
           direct: eps[0].url,
           needResolve: false,
-          source: site.name, sourceId: 'luna:' + site.key,
+          source: site.name, sourceId: SP,
           tags: [v.vod_class, String(v.vod_year || ''), v.vod_area, v.vod_remarks].filter(Boolean),
           actors: String(v.vod_actor || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean).slice(0, 6),
           studio: site.name,
@@ -595,7 +737,7 @@ function lunaSiteAdapter(site) {
       if (q && page === 1 && list.length === 0) {
         try {
           let u2 = site.api + (site.api.includes('?') ? '&' : '?') + 'ac=videolist&pg=1&limit=15&actor=' + encodeURIComponent(q);
-          const res2 = await fetchWithTimeout(lunaRelay(u2), CONFIG.requestTimeout);
+          const res2 = await siteFetch(site, u2, CONFIG.requestTimeout);
           const j2 = await res2.json();
           if (Array.isArray(j2.list) && j2.list.length) list = j2.list;
         } catch (e) { /* ignore */ }
@@ -607,7 +749,7 @@ function lunaSiteAdapter(site) {
           const jobs = [];
           for (let p = 1; p <= PAGES; p++) {
             const u3 = site.api + (site.api.includes('?') ? '&' : '?') + 'ac=videolist&pg=' + p + '&limit=' + LIMIT;
-            jobs.push(fetchWithTimeout(lunaRelay(u3), 8000).then((r) => r.json()).catch(() => null));
+            jobs.push(siteFetch(site, u3, 8000).then((r) => r.json()).catch(() => null));
           }
           const ress = await Promise.all(jobs); // 并行翻页：总耗时≈单页耗时，避免串行超时
           const pool = [];
@@ -629,14 +771,14 @@ function lunaSiteAdapter(site) {
         const eps = lunaEpisodes(v).slice(0, 3000);
         if (!eps.length || !v.vod_name) continue;
         out.push({
-          key: 'luna:' + site.key + ':' + v.vod_id,
+          key: SP + ':' + v.vod_id,
           id: String(v.vod_id),
           title: v.vod_name,
           desc: lunaClean(v.vod_content || v.vod_blurb || '').slice(0, 200),
           thumb: String(v.vod_pic || '').replace(/^http:\/\//, 'https://'),
           direct: eps[0].url,
           needResolve: false,
-          source: site.name, sourceId: 'luna:' + site.key,
+          source: site.name, sourceId: SP,
           tags: [v.vod_class, String(v.vod_year || ''), v.vod_area, v.vod_remarks].filter(Boolean),
           actors: String(v.vod_actor || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean).slice(0, 6),
           studio: site.name,
@@ -692,6 +834,8 @@ window.__LUNA_READY__ = (async () => {
   } catch (e) { /* 配置拉取失败：源池保持空 */ }
   // 恢复本地保存的自定义 m3u 直播订阅（默认不启用）
   try { await window.__M3U_LOAD_ALL__(); } catch (e) { /* ignore */ }
+  // 恢复手动添加的单条线路（苹果CMS / 列表 / 直链）
+  try { window.__CUSTOM_LOAD_ALL__(); } catch (e) { /* ignore */ }
 })();
 
 /* 用自定义 URL 重新拉取配置并重新注册全部子站 */
@@ -943,7 +1087,6 @@ const SOURCES = [
   /* LunaTV 全部子站在运行时由 __LUNA_READY__ 动态注册（独立可开关） */
 ];
 
-/* 预置合规 m3u 直播/短剧直链清单源（默认不启用，体检后按需勾选） */
-registerM3uSource('https://jinguoduanju.lyqnihao.dpdns.org/live.m3u', { name: '金果短剧', nsfw: true });
+/* 预置 m3u 直播/短剧清单源在此登记（registerM3uSource），默认不启用，体检后按需勾选 */
 
 const DEFAULT_ENABLED = ['nasa'];

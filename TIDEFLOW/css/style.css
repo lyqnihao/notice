@@ -341,7 +341,27 @@ header.site {
   flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 13px;
 }
+.config-row select {
+  padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); font-size: 13px;
+}
 .backup-box { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+/* 折叠区：订阅更新 / 手动添加线路（默认收起，放在源列表下方） */
+.fold { border-bottom: 1px dashed var(--line); padding: 2px 0 6px; margin-bottom: 6px; }
+.fold summary {
+  cursor: pointer; list-style: none; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px;
+  font-size: 12.5px; font-weight: 700; color: var(--amber-2); padding: 10px 0 8px;
+}
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary .hint { font-weight: 400; color: var(--faint); font-size: 11.5px; }
+.fold summary::after { content: '展开'; margin-left: auto; font-size: 11px; font-weight: 400; color: var(--faint); }
+.fold[open] summary::after { content: '收起'; }
+.fold-body { padding: 2px 0 4px; }
+@media (max-width: 620px) {
+  .add-line-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .add-line-row .btn { width: 100%; }
+  .fold summary .hint { flex-basis: 100%; }
+}
 .backup-box .sec-title { margin-top: 0; }
 .backup-row { display: flex; gap: 8px; align-items: stretch; }
 .backup-row .btn { flex: 1; }
@@ -352,6 +372,12 @@ header.site {
   font-size: 12px; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .backup-box #importBtn { width: 100%; margin-top: 8px; }
+/* 站内播放层：覆盖首页，关闭后首页状态（搜索词/滚动）完全不动 */
+.player-layer { position: fixed; inset: 0; z-index: 95; display: none; background: #000; }
+.player-layer.open { display: block; }
+.player-layer iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+body.player-open { overflow: hidden; }
+
 .toast {
   position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
   background: var(--card-2); border: 1px solid var(--line-2); color: var(--text);

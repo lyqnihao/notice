@@ -147,11 +147,12 @@
   async function loadSourceCategories() {
     const box = $('#catChips2');
     if (!box) return;
-    let lunaDef = null;
-    if (state.sourceOnly && state.sourceOnly.indexOf('luna:') === 0) {
-      lunaDef = SOURCES.find((s) => s.id === state.sourceOnly);
+    let lunaDef = null; // 当前用于分类树的采集站源（LunaTV 子站或手动添加的苹果CMS 线路）
+    if (state.sourceOnly) {
+      const d = SOURCES.find((s) => s.id === state.sourceOnly);
+      if (d && d.type === 'api' && ADAPTERS[d.id] && ADAPTERS[d.id]._api) lunaDef = d;
     } else {
-      lunaDef = SOURCES.find((s) => state.enabled.includes(s.id) && s.id.indexOf('luna:') === 0);
+      lunaDef = SOURCES.find((s) => state.enabled.includes(s.id) && s.type === 'api' && ADAPTERS[s.id] && ADAPTERS[s.id]._api);
     }
     // 过滤开启时：敏感源不参与分类树（其分类标签也不应出现）
     if (lunaDef && state.filterOn && isNsfwSource(lunaDef)) lunaDef = null;
@@ -161,8 +162,8 @@
       if (!ad || !ad._api) return;
       // 分类树 + 一页数据并行拉取：用数据真实分类体系校验分类树，无效分类（数据里不存在）不显示
       const [res, vres] = await Promise.all([
-        fetchWithTimeout(lunaRelay(ad._api + '?ac=list'), CONFIG.requestTimeout),
-        fetchWithTimeout(lunaRelay(ad._api + '?ac=videolist&pg=1&limit=50'), CONFIG.requestTimeout),
+        siteFetch({ direct: ad._direct }, ad._api + '?ac=list', CONFIG.requestTimeout),
+        siteFetch({ direct: ad._direct }, ad._api + '?ac=videolist&pg=1&limit=50', CONFIG.requestTimeout),
       ]);
       const j = await res.json();
       const vj = await vres.json();
@@ -266,6 +267,30 @@
   }
 
   let autoRetries = 0;
+  /* ---------- 首页状态快照：从播放页后退时保留搜索 / 选中源 / 分类 / 滚动位置 ---------- */
+  const HOME_STATE_KEY = 'tideflow_home_state_v1';
+  let homeSnap = null;
+  function saveHomeState() {
+    try {
+      localStorage.setItem(HOME_STATE_KEY, JSON.stringify({
+        q: state.query, sourceOnly: state.sourceOnly, classId: state.classId,
+        classIsTop: state.classIsTop, className: state.className, view: state.view,
+        y: window.scrollY || 0, at: Date.now(),
+      }));
+    } catch (e) { /* ignore */ }
+  }
+  function readHomeState() {
+    try {
+      let force = false;
+      try { force = new URLSearchParams(location.hash.slice(1)).get('restore') === '1'; } catch (e2) { force = false; }
+      const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+      if (!force && nav.type !== 'back_forward') return null; // 普通刷新照常重置；只有后退/前进，或按钮兜底带回 restore=1 时才恢复
+      const st = JSON.parse(localStorage.getItem(HOME_STATE_KEY) || 'null');
+      if (!st || (Date.now() - (st.at || 0)) > 30 * 60 * 1000) return null;
+      return st;
+    } catch (e) { return null; }
+  }
+
   async function loadFeed(reset) {
     if (state.loading) return;
     state.loading = true;
@@ -627,7 +652,11 @@
     if (opts.st != null) parts.push('st=' + opts.st);
     if (opts.ep != null) parts.push('ep=' + opts.ep);
     if (opts.t != null && opts.t > 0) parts.push('t=' + Math.round(opts.t));
-    if (parts.length) url += '&' + parts.join('&');
+    parts.push('home=1'); // 来源标记写进地址，兼容不发 referrer / 限制 sessionStorage 的浏览器
+    url += '&' + parts.join('&');
+    try { sessionStorage.setItem('tideflow_nav_from_home', '1'); } catch (e) { /* ignore */ }
+    // 回到整页跳转：壳浏览器（Via 等）对“真实文档导航”的返回支持最好，
+    // 内嵌 iframe 层会让系统后退变成同文档回退，表现为黑屏 / 重新加载 / 又回到播放页
     location.href = url;
   }
   function goSearch(q) {
@@ -821,6 +850,7 @@
       renderSourceModal();      // 源选项与被手动标记的源、NSFW 按钮随开关即时显隐
       renderChips();
       loadSourceCategories();
+      if (state.view !== 'feed') renderCurrentView(); // 历史/收藏立即按新状态过滤
       showToast(state.filterOn ? '敏感内容过滤已开启（安全模式）' : '敏感内容过滤已关闭', state.filterOn ? 'ok' : '');
       loadFeed(true);
     });
@@ -930,13 +960,16 @@
     const nsfwBtn = state.filterOn ? '' :
       '<button class="nsfw-btn' + (isNsfwSource(s) ? ' on' : '') + '" data-nsfw="' + s.id + '" title="手动标记该源是否为敏感内容（可修正自动识别）">NSFW ' +
         (isNsfwSource(s) ? '开' : '关') + (nsfwManualSet ? ' · 手动' : '') + '</button>';
+    // 移除按钮只对待被移除的自定义线路显示，与过滤开关无关（NSFW 按钮才随过滤隐藏）
+    const delBtn = s.custom
+      ? '<button class="nsfw-btn" data-delsrc="' + s.id + '" title="从源池移除这条手动添加的线路">移除</button>' : '';
     return '<div class="src-row" data-src="' + s.id + '">' +
       '<span class="name">' + esc(s.name) +
         '<span class="type ' + (s.type === 'api' ? 'api' : '') + '">' + (s.type === 'api' ? 'API 源' : '样片源') + '</span>' +
         (enabled ? '<span class="type" style="background:rgba(74,222,128,.12);color:var(--green)">启用中</span>' : '') +
       '</span>' +
       '<span class="desc">' + esc(s.desc) + '</span>' +
-      '<span class="metrics">' + metricsHtml + nsfwBtn +
+      '<span class="metrics">' + metricsHtml + nsfwBtn + delBtn +
         '<label class="switch"><input type="checkbox" data-enable="' + s.id + '"' + (enabled ? ' checked' : '') + '><span class="track"></span></label>' +
       '</span>' +
     '</div>';
@@ -948,6 +981,7 @@
       row.addEventListener('click', (e) => {
         if (e.target.closest('.switch')) return; // 由 checkbox 处理
         if (e.target.closest('[data-nsfw]')) return; // 由标记按钮处理
+        if (e.target.closest('[data-delsrc]')) return; // 由移除按钮处理
         const cb = row.querySelector('input[data-enable]');
         cb.checked = !cb.checked;
         cb.dispatchEvent(new Event('change'));
@@ -956,17 +990,47 @@
         e.stopPropagation();
         toggleSource(sid, e.target.checked);
       });
+      const delBtn = row.querySelector('[data-delsrc]');
+      if (delBtn) delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const def = SOURCES.find((s) => s.id === sid);
+        if (!def) return;
+        window.__CUSTOM_REMOVE__(sid);
+        state.enabled = state.enabled.filter((x) => x !== sid);
+        saveEnabled();
+        delete state.scanResults[sid];
+        saveScanResults();
+        renderSourceModal();
+        renderChips();
+        loadSourceCategories();
+        if (state.view !== 'feed') renderCurrentView();
+        showToast('已移除手动线路「' + def.name + '」', 'ok');
+      });
       const nsfwBtn = row.querySelector('[data-nsfw]');
       if (nsfwBtn) nsfwBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const def = SOURCES.find((s) => s.id === sid);
         if (!def) return;
+        // 手动添加的线路：直接改自身 NSFW 字段并同步线路名前缀（🔞），不叠加全局手动标记
+        if (def.custom && typeof window.__CUSTOM_SET_NSFW__ === 'function') {
+          const nextOn = !isNsfwSource(def);
+          delete NSFW_MANUAL[sid];
+          saveNsfwManual();
+          window.__CUSTOM_SET_NSFW__(sid, nextOn);
+          renderSourceModal();
+          renderChips();
+          loadSourceCategories();
+          if (state.view !== 'feed') renderCurrentView();
+          showToast('已将「' + def.name + '」标记为' + (nextOn ? 'NSFW（名称加 🔞，过滤开启时不显示）' : '正常线路'), 'ok');
+          return;
+        }
         // 手动标记优先于自动识别：已敏感则改为正常，反之标记为敏感
         NSFW_MANUAL[sid] = !isNsfwSource(def);
         saveNsfwManual();
         renderSourceModal();
         renderChips();
         loadSourceCategories();
+        if (state.view !== 'feed') renderCurrentView(); // 历史/收藏按新标记即时重新过滤
         showToast('已将「' + def.name + '」手动标记为' + (NSFW_MANUAL[sid] ? '敏感（过滤开启时不显示）' : '正常（过滤开启时保留）'), 'ok');
       });
     });
@@ -999,7 +1063,8 @@
       const jobs = [];
       for (let p = 1; p <= 2; p++) {
         const u = s.api + (s.api.includes('?') ? '&' : '?') + 'ac=videolist&pg=' + p + '&limit=' + LIMIT;
-        jobs.push(fetchWithTimeout(lunaRelay(u), 8000).then((r) => r.json()).catch(() => null));
+        const ad = ADAPTERS[s.id] || {};
+        jobs.push(siteFetch({ direct: ad._direct }, u, 8000).then((r) => r.json()).catch(() => null));
       }
       const ress = await Promise.all(jobs);
       let n = 0;
@@ -1028,7 +1093,7 @@
         ? await adapter.test().catch(() => ({ ok: false, latencyMs: -1, count: 0, directOk: false, note: '体检失败' }))
         : { ok: false, latencyMs: -1, count: 0, directOk: false, note: '无适配器' };
       // 漫剧内容量测试（仅采集站源）：浏览列表统计「漫剧」条数，越多越好
-      if (result.ok && s.id.indexOf('luna:') === 0 && s.api) {
+      if (result.ok && s.type === 'api' && s.api) {
         const mc = await testMangaCount(s);
         if (mc >= 0) result.mangaCount = mc;
       }
@@ -1121,6 +1186,24 @@
         btn.disabled = false; btn.textContent = '加载并更新源';
       }
     });
+    // 手动添加单条线路：苹果CMS 采集接口 / m3u 播放列表 / m3u8 直链
+    $('#addSrcBtn').addEventListener('click', () => {
+      const name = $('#asName').value.trim();
+      const type = $('#asType').value;
+      const url = $('#asUrl').value.trim();
+      const nsfw = $('#asNsfw').checked;
+      if (!name) { showToast('先填写线路名称', 'err'); return; }
+      if (!/^https?:\/\//i.test(url)) { showToast('线路地址需以 http:// 或 https:// 开头', 'err'); return; }
+      if (type !== 'api' && !/\.(m3u8?)(\?|$)/i.test(url)) { showToast('播放列表 / 直链地址应以 .m3u 或 .m3u8 结尾', 'err'); return; }
+      const id = window.__CUSTOM_ADD__({ name, type, url, nsfw });
+      if (!id) { showToast('这条线路已在源池中，无需重复添加', 'err'); return; }
+      $('#asName').value = ''; $('#asUrl').value = ''; $('#asNsfw').checked = false;
+      renderSourceModal();
+      renderChips();
+      loadSourceCategories();
+      renderFilterSwitch();
+      showToast('已加入源池「' + name + '」' + (nsfw ? '（已标 NSFW，名带 🔞）' : '') + '，到下方列表勾选启用即可');
+    });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#sourceModal').classList.remove('open'); });
 
     // 自定义配置源更新完成后：清理失效源的状态（启用列表/聚焦/分页/体检缓存）并重渲染
@@ -1168,6 +1251,7 @@
       sources: state.enabled,
       filterOn: state.filterOn,
       nsfwManual: NSFW_MANUAL,
+      customSources: loadCustomSources(),
       configUrl: configUrl,
     };
     const json = JSON.stringify(data, null, 2);
@@ -1199,6 +1283,11 @@
       const fkeys = Object.keys(favs);
       if (fkeys.length > FAV_LIMIT) fkeys.slice(0, fkeys.length - FAV_LIMIT).forEach((k) => delete favs[k]);
       localStorage.setItem(FAV_KEY, JSON.stringify(favs));
+      // 先恢复手动添加的线路，再校验启用列表，否则自定义源 id 会被当成无效源丢掉
+      if (Array.isArray(d.customSources)) {
+        saveCustomSources(d.customSources);
+        if (typeof window.__CUSTOM_LOAD_ALL__ === 'function') window.__CUSTOM_LOAD_ALL__();
+      }
       if (Array.isArray(d.sources)) {
         const valid = d.sources.filter((id) => SOURCES.some((s) => s.id === id));
         if (valid.length) { state.enabled = valid.slice(0, CONFIG.maxActive); saveEnabled(); }
@@ -1238,6 +1327,7 @@
         localStorage.setItem('tideflow_ver_v1', CONFIG.version);
       }
     } catch (e) { /* ignore */ }
+    try { sessionStorage.removeItem('tideflow_nav_from_home'); } catch (e) { /* ignore */ } // 回到首页即失效
     renderChips();
     renderFilterSwitch();
     bindSearch();
@@ -1246,15 +1336,29 @@
     bindSourceModal();
     bindViewButtons();
 
-    // 支持 #q= 直达搜索（部署平台会剥掉 ?query，改用 hash）
-    let q = new URLSearchParams(location.search).get('q');
-    if (!q && location.hash) {
-      q = new URLSearchParams(location.hash.slice(1)).get('q');
+    // 从播放页后退回来：恢复上次的搜索词 / 选中源 / 分类，避免整页重来
+    homeSnap = readHomeState();
+    if (homeSnap) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
+    let q = '';
+    if (homeSnap) {
+      state.query = homeSnap.q || '';
+      state.sourceOnly = homeSnap.sourceOnly || '';
+      state.classId = homeSnap.classId || '';
+      state.classIsTop = !!homeSnap.classIsTop;
+      state.className = homeSnap.className || '';
+      q = state.query;
+    } else {
+      // 支持 #q= 直达搜索（部署平台会剥掉 ?query，改用 hash）
+      q = new URLSearchParams(location.search).get('q');
+      if (!q && location.hash) {
+        q = new URLSearchParams(location.hash.slice(1)).get('q');
+      }
     }
     if (q) {
       state.query = q;
       $('#searchInput').value = q;
     }
+
     // 等待 LunaTV 子站注册完成，再首次加载
     if (window.__LUNA_READY__) {
       showToast('正在探测 LunaTV 自动更新源…');
@@ -1279,8 +1383,33 @@
       loadSourceCategories();
     }
     renderCatChips();
-    loadFeed(true);
+    if (homeSnap) renderChips();
+    if (homeSnap && homeSnap.view === 'history') {
+      $('#histBtn').click();
+    } else if (homeSnap && homeSnap.view === 'favs') {
+      $('#favBtn').click();
+    } else {
+      await loadFeed(true);
+    }
+    // 内容到位后回到原来的滚动位置：临时关掉全局平滑滚动，避免肉眼可见的“慢慢滚下去”
+    if (homeSnap && homeSnap.y > 0) {
+      const y = homeSnap.y;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const root = document.documentElement;
+        const old = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
+        window.scrollTo(0, y);
+        requestAnimationFrame(() => { root.style.scrollBehavior = old; });
+      }));
+    }
   }
 
+  // 清掉历史版本可能残留的 #play，避免刷新后地址栏看起来还在播放
+  try {
+    if (location.hash === '#play') history.replaceState(null, '', location.pathname + location.search);
+  } catch (e) { /* ignore */ }
+
   document.addEventListener('DOMContentLoaded', init);
+  // 只用 pagehide：beforeunload 监听会让浏览器放弃往返缓存（bfcache），退回来就得整页重载
+  window.addEventListener('pagehide', saveHomeState);
 })();

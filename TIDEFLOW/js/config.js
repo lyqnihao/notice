@@ -5,7 +5,7 @@
 const CONFIG = {
   name: '潮汐 TIDEFLOW',
   slogan: '全网免费视频聚合 · 直链播放 · 零广告',
-  version: '1.3.38',
+  version: '1.3.50',
   maxActive: 5,                // 同时启用的源上限（高速通道）
   storeKey: 'tideflow_sources_v1',
   filterKey: 'tideflow_filter_v1',
@@ -72,10 +72,40 @@ function escapeReg(s) {
 }
 
 /* 是否命中敏感内容：源名 / 标题 / 标签 / 描述 任一命中即过滤 */
+/* 条目所属源定义：优先 sourceId，其次按来源名反查（兼容历史/收藏里的老记录） */
+function findSourceDefOf(item) {
+  if (!item || typeof SOURCES === 'undefined' || !Array.isArray(SOURCES)) return null;
+  if (item.sourceId) {
+    const d = SOURCES.find((s) => s.id === item.sourceId);
+    if (d) return d;
+  }
+  const nm = item.source ? String(item.source).trim() : '';
+  if (!nm) return null;
+  // 历史记录里的旧名可能带 🔞 或「直播 · 」等前缀，双重归一后再比对，避免改名后认不出所属源
+  const forms = [nm, nm.replace(/^🔞\s*/, '')];
+  const shorts = forms.map((x) => x.replace(/^[^·]{1,8} · /, ''));
+  for (const f of forms) {
+    const d = SOURCES.find((s) => s.name === f) || SOURCES.find((s) => s.name.replace(/^🔞\s*/, '') === f);
+    if (d) return d;
+  }
+  for (const sh of shorts) {
+    const d = SOURCES.find((s) => s.name.replace(/^[^·]{1,8} · /, '').replace(/^🔞\s*/, '') === sh);
+    if (d) return d;
+  }
+  return null;
+}
+
 function isFilteredContent(item) {
-  if (item && item.nsfw) return true; // 源显式标记的敏感条目（安全模式直接过滤）
-  if (item.sourceId && FILTER_SOURCE_HINT.test(item.sourceId)) return true;
-  if (item.source && FILTER_SOURCE_HINT.test(item.source)) return true;
+  if (item && item.nsfw) return true; // 条目自带敏感标记
+  // 关键：按所属源定义判定（含用户手动 NSFW 标记），修复历史/收藏等离线记录漏过滤
+  const def = findSourceDefOf(item);
+  if (def) {
+    // 已能定位到源定义时以其为唯一准绳：线路改名 / 关掉 NSFW 后，历史里的旧 🔞 名不该继续造成过滤
+    if (isNsfwSource(def)) return true;
+  } else {
+    if (item.sourceId && FILTER_SOURCE_HINT.test(item.sourceId)) return true;
+    if (item.source && FILTER_SOURCE_HINT.test(item.source)) return true;
+  }
   const hay = [item.title, item.desc, (item.tags || []).join(' '), (item.categories || []).join(' ')]
     .join(' ').toLowerCase();
   for (const k of FILTER_KEYWORDS) {
