@@ -9,7 +9,8 @@
   const statusBar = $('#statusBar');
   const toast = $('#toast');
   const loadmoreWrap = $('#loadmoreWrap');
-  const loadmoreTip = $('#loadmoreTip');
+  const pager = $('#pager');
+  const pagerTip = $('#pagerTip');
 
   /* ---------- 状态 ---------- */
   const state = {
@@ -24,6 +25,9 @@
     view: 'feed',      // feed | history | favs
     manage: false,     // 历史/收藏管理（多选删除）模式
     selected: new Set(),
+    page: 1,            // 当前页码（分页浏览）
+    maxPage: 1,         // 已成功到达的最大页码，用于就近页码窗口
+    hasMore: true,      // 接口无总数，靠本页是否有数据推断是否还有下一页
     pages: {},          // 每个源已加载页数
     items: [],          // 全部已加载条目（去重后）
     seenKeys: new Set(),
@@ -275,7 +279,7 @@
       localStorage.setItem(HOME_STATE_KEY, JSON.stringify({
         q: state.query, sourceOnly: state.sourceOnly, classId: state.classId,
         classIsTop: state.classIsTop, className: state.className, view: state.view,
-        y: window.scrollY || 0, at: Date.now(),
+        page: state.page || 1, y: window.scrollY || 0, at: Date.now(),
       }));
     } catch (e) { /* ignore */ }
   }
@@ -291,23 +295,24 @@
     } catch (e) { return null; }
   }
 
-  async function loadFeed(reset) {
+  /* 分页加载：接口不返回总数，靠 hasMore 推断；每页只保留一页 DOM */
+  async function loadFeed(reset, targetPage) {
     if (state.loading) return;
     state.loading = true;
     const t0 = performance.now();
 
     if (reset) {
+      state.page = Math.max(1, Math.round(targetPage || 1));
+      state.maxPage = state.page;
+      state.hasMore = true;
       state.items = [];
       state.seenKeys.clear();
-      state.pages = {};
       autoRetries = 0;
-      state.emptyLoads = 0;
       renderFilterSwitch();
       updateStatus(null, true);
     }
 
-    // 过滤开关开启时排除敏感源（节约资源、避免敏感源超时噪音）；
-    // 聚焦源若被过滤（敏感源被隐藏）则自动解除聚焦
+    // 过滤开关开启时排除敏感源；聚焦源若被过滤则自动解除聚焦
     if (state.filterOn && state.sourceOnly) {
       const soDef = SOURCES.find((s) => s.id === state.sourceOnly);
       if (soDef && isNsfwSource(soDef)) {
@@ -321,15 +326,13 @@
     const all = [];
     const fails = [];
     const totals = {};
+    const reqPage = state.page;
 
     try {
       await Promise.all(defs.map(async (src) => {
-        const page = (state.pages[src.id] || 0) + 1;
         try {
-          const items = await fetchSource(src, page);
+          const items = await fetchSource(src, reqPage);
           const ad = ADAPTERS[src.id];
-          // 分类模式按后端真实翻页数推进；普通模式即 page
-          state.pages[src.id] = (ad && ad._nextPage) || page;
           if (ad && ad._total) totals[src.name] = ad._total;
           // 分类筛空：该分类在此源无内容 → 降级回退全部内容并提示
           if (state.classId && ad && ad._classifiedEmpty && reset) {
@@ -350,14 +353,12 @@
       }));
 
       const added = [];
-      const lunaSeen = {}; // 同片名合并
+      const lunaSeen = {};
       for (const { src, items } of all) {
         for (const it of items) {
           if (!it || state.seenKeys.has(it.key)) continue;
-          // 数据层过滤：推广条目 + 敏感内容（安全模式）
           if (isPromoContent(it)) continue;
           if (state.filterOn && isFilteredContent(it)) continue;
-          // LunaTV 跨子站去重：同片名合并成一张卡，多线路挂到 streams
           if (it.sourceId && it.sourceId.indexOf('luna:') === 0) {
             const dk = lunaDedupKey(it);
             if (lunaSeen[dk]) {
@@ -373,13 +374,17 @@
         }
       }
 
-      // 搜索模式按相关度排序（精确/归一化/前缀/包含/分词命中），浏览模式轮转混合排布
+      // hasMore：本页任一源取到内容就认为后面可能还有；全部为空即到底（上限 30 页兜底）
+      const raw = all.reduce((n, x) => n + ((x.items && x.items.length) || 0), 0);
+      state.hasMore = raw > 0 && reqPage < 30;
+      state.maxPage = Math.max(state.maxPage || reqPage, reqPage);
+
+      // 搜索模式按相关度排序，浏览模式轮转混合排布
       let merged;
-      if (state.query && reset) {
+      if (state.query) {
         const q = state.query.trim().toLowerCase();
         const scored = state.items.slice().map((it, idx) => ({ it, idx, s: searchScore(it, q) }));
         scored.sort((a, b) => (b.s - a.s) || (a.idx - b.idx));
-        // 过滤零相关结果，避免「一大堆不相关」；全部零分时兜底保留前 12 条防空白
         const keep = scored.filter((x) => x.s > 0);
         merged = (keep.length ? keep : scored.slice(0, 12)).map((x) => x.it);
       } else {
@@ -388,24 +393,20 @@
 
       const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
       updateStatus({ total: state.items.length, fails, elapsed, counts: all.map(({ src, items }) => [src.name, items.length]), totals });
+      renderCards(merged, true);
+      renderPager();
 
-      // 首次加载轮转混合排布；加载更多只追加本次新增条目
-      renderCards(reset ? merged : added, reset);
-      renderLoadMore(added.length === 0, fails.length === defs.length);
-
-      // 兜底：全部源接口都报错（网络抖动）才自动重试，最多 2 次；
-      // 搜索无结果（源正常返回空）不重试，避免死循环
+      // 全部源接口都报错才自动重试，最多 2 次
       if (reset && defs.length && fails.length === defs.length && autoRetries < 2) {
         autoRetries++;
         setTimeout(() => {
-          if (!state.loading) { showToast('接口全部超时，正在自动重试（第 ' + autoRetries + ' 次）…'); loadFeed(true); }
+          if (!state.loading) { showToast('接口全部超时，正在自动重试（第 ' + autoRetries + ' 次）…'); loadFeed(true, reqPage); }
         }, 1200);
       }
     } finally {
       state.loading = false;
     }
   }
-
   /* LunaTV 同片名去重 key：去掉空白/标点后小写 */
   function lunaDedupKey(it) {
     return (it.title || '').replace(/[\s\u3000:：《》"'·.\-!！?？,，。]/g, '').toLowerCase();
@@ -491,6 +492,7 @@
     }
     if (!info) return;
     let html = '<span>版本号：v' + CONFIG.version + '</span>';
+    html += '<span>第 <b>' + state.page + '</b> 页</span>';
     if (info.counts && info.counts.length) {
       html += info.counts.map(([n, c]) => {
         if (state.filterOn && FILTER_SOURCE_HINT.test(n)) return '';
@@ -613,31 +615,32 @@
     });
   }
 
-  function renderLoadMore(empty, allFailed) {
-    if (empty && !allFailed) {
-      // 源正常但本次没有新内容（去重/到头）：连续 2 次无新内容才隐藏按钮
-      state.emptyLoads = (state.emptyLoads || 0) + 1;
-      if (state.emptyLoads >= 2) {
-        loadmoreWrap.style.display = 'none';
-        return;
-      }
-      loadmoreWrap.style.display = 'block';
-      loadmoreTip.textContent = '本次暂无新内容 · 可继续尝试加载';
-      $('#loadMoreBtn').disabled = false;
-      return;
+  /* 分页条：就近页码 + 上一页 / 下一页；只有 hasMore=true 才露出后面的页码 */
+  function renderPager() {
+    if (!pager) return;
+    const p = state.page;
+    const known = state.maxPage || p;
+    const top = state.hasMore ? Math.max(known, p) + 1 : Math.max(known, p); // 最多可点到的页
+    let hi = Math.max(p + 2, Math.min(top, p + 3));
+    let lo = Math.max(1, hi - 4);
+    if (lo === 1) hi = Math.min(hi, 5);
+    hi = Math.max(hi, p);
+    let html = '<button data-page="' + (p - 1) + '"' + (p <= 1 ? ' disabled' : '') + '>上一页</button>';
+    if (lo > 1) {
+      html += '<button data-page="1">1</button>';
+      if (lo > 2) html += '<span class="dots">…</span>';
     }
-    if (empty && allFailed) {
-      // 全部源网络失败：保留按钮提示重试，避免按钮消失无法再点
-      state.emptyLoads = 0;
-      loadmoreWrap.style.display = 'block';
-      loadmoreTip.textContent = '网络波动，本次未取到内容 · 点击重试';
-      $('#loadMoreBtn').disabled = false;
-      return;
+    for (let n = lo; n <= hi; n++) {
+      html += '<button data-page="' + n + '"' + (n === p ? ' class="cur"' : '') + '>' + n + '</button>';
     }
-    state.emptyLoads = 0;
+    html += '<button data-page="' + (p + 1) + '"' + (state.hasMore ? '' : ' disabled') + '>下一页</button>';
+    pager.innerHTML = html;
+    pagerTip.textContent = '第 ' + p + ' 页 · 本页 ' + state.items.length + ' 部' + (state.hasMore ? '' : ' · 已到底');
     loadmoreWrap.style.display = 'block';
-    loadmoreTip.textContent = '已加载 ' + state.items.length + ' 部 · 可继续加载更多';
-    $('#loadMoreBtn').disabled = false;
+  }
+  function maxClickablePage() {
+    const known = state.maxPage || state.page;
+    return state.hasMore ? Math.max(known, state.page) + 1 : Math.max(known, state.page);
   }
 
   /* ---------- 跳转 ---------- */
@@ -654,10 +657,7 @@
     if (opts.t != null && opts.t > 0) parts.push('t=' + Math.round(opts.t));
     parts.push('home=1'); // 来源标记写进地址，兼容不发 referrer / 限制 sessionStorage 的浏览器
     url += '&' + parts.join('&');
-    try { sessionStorage.setItem('tideflow_nav_from_home', '1'); } catch (e) { /* ignore */ }
-    // 回到整页跳转：壳浏览器（Via 等）对“真实文档导航”的返回支持最好，
-    // 内嵌 iframe 层会让系统后退变成同文档回退，表现为黑屏 / 重新加载 / 又回到播放页
-    location.href = url;
+    location.href = url; // 独立播放页：保留分享链接、新标签打开与浏览器原生导航
   }
   function goSearch(q) {
     state.query = q;
@@ -858,7 +858,15 @@
 
   /* ---------- 加载更多 ---------- */
   function bindLoadMore() {
-    $('#loadMoreBtn').addEventListener('click', () => loadFeed(false));
+    if (pager) pager.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-page]');
+      if (!b || b.disabled) return;
+      const pg = Number(b.dataset.page);
+      if (!pg || pg < 1 || pg === state.page || pg > maxClickablePage()) return;
+      loadFeed(true, pg).then(() => {
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { /* ignore */ }
+      });
+    });
   }
 
   /* =========================================================
@@ -1389,7 +1397,7 @@
     } else if (homeSnap && homeSnap.view === 'favs') {
       $('#favBtn').click();
     } else {
-      await loadFeed(true);
+      await loadFeed(true, (homeSnap && homeSnap.page) || 1);
     }
     // 内容到位后回到原来的滚动位置：临时关掉全局平滑滚动，避免肉眼可见的“慢慢滚下去”
     if (homeSnap && homeSnap.y > 0) {

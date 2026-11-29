@@ -964,21 +964,21 @@
     }
   }
 
-  /* 返回首页：站内来源先走浏览器后退（命中往返缓存即零重载、保留搜索与位置）；
+  /* 返回首页：站内来源先走浏览器后退（命中往返缓存即零重载、页码与位置原样）；
      壳浏览器忽略脚本后退时，2s 后整页回首页并由首页快照恢复；外部打开则直接进首页 */
   function bindBackHome() {
     const a = $('#backHomeBtn');
     if (!a) return;
     a.addEventListener('click', (e) => {
       e.preventDefault();
-      // 来源判定：首页跳过来带 home=1；老入口还有一个 sessionStorage 标记兜底
+      // 来源判定：首页跳过来带 home=1（老入口还有 sessionStorage 标记兜底）
       let fromHome = false;
       try { fromHome = new URLSearchParams(location.hash.slice(1)).get('home') === '1'; } catch (err) { fromHome = false; }
       if (!fromHome) {
         try { fromHome = sessionStorage.getItem('tideflow_nav_from_home') === '1'; } catch (err) { fromHome = false; }
       }
       if (!fromHome) { location.replace('index.html'); return; } // 外部打开（分享链接）：直接进首页
-      // 站内来源：先走浏览器后退，命中往返缓存就是零重载、搜索与位置原样
+      // 站内来源：先走浏览器后退，命中往返缓存就是零重载、页面页码与位置原样
       let leftPage = false;
       const onVis = () => { if (document.visibilityState === 'hidden') leftPage = true; };
       document.addEventListener('visibilitychange', onVis);
@@ -986,7 +986,7 @@
       setTimeout(() => {
         document.removeEventListener('visibilitychange', onVis);
         if (leftPage) return;
-        // 个别壳浏览器（Via 等）忽略脚本触发的后退：整页回首页，带 restore=1 让首页强制按快照恢复
+        // 壳浏览器忽略脚本后退时：整页回首页，带 restore=1 让首页强制按快照恢复
         location.replace('index.html#restore=1');
       }, 2000);
     });
