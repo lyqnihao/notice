@@ -7,7 +7,7 @@
 #   CF_API_TOKEN    Cloudflare API Token（Worker Scripts 编辑权限）
 # 说明：--keep-vars 保留控制台里额外设置的变量/Secret（与 sun-nav 一致）。
 
-name: Deploy TIDEFLOW to Cloudflare
+name: deploy-TIDEFLOW-2-Cloudflare
 
 on:
   push:
