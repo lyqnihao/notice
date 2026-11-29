@@ -1,0 +1,42 @@
+# 部署 TIDEFLOW 到现有 Cloudflare Worker（polished-rain-5ff1）
+# 触发：推送 main/master 且 TIDEFLOW/** 有改动时自动跑；也可手动 workflow_dispatch。
+# 只部署 TIDEFLOW/ 子目录，不动仓库其它内容。
+#
+# 前置（仓库 Settings → Secrets and variables → Actions，已有可跳过）：
+#   CF_ACCOUNT_ID   Cloudflare 帐号 ID
+#   CF_API_TOKEN    Cloudflare API Token（Worker Scripts 编辑权限）
+# 说明：--keep-vars 保留控制台里额外设置的变量/Secret（与 sun-nav 一致）。
+
+name: Deploy TIDEFLOW to Cloudflare
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'TIDEFLOW/**'
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-deploy-tideflow
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: TIDEFLOW
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 部署到 Cloudflare Worker（保留控制台变量/密钥）
+        run: npx wrangler@4 deploy --keep-vars
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
