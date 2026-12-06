@@ -508,6 +508,7 @@
   }
 
   function renderCards(list, reset, opts) {
+    opts = opts || {};
     if (reset) grid.innerHTML = '';
     if (!list.length && !grid.children.length) {
       grid.innerHTML =
@@ -520,6 +521,172 @@
     const frag = document.createDocumentFragment();
     for (const it of list) frag.appendChild(cardEl(it, opts));
     grid.appendChild(frag);
+    if (window.TMDB && !opts.selectable) window.TMDB.enrichCards(grid);
+  }
+
+  /* ===== 榜单行（豆瓣公开榜单 → 静态索引 → 点片名回聚合源找片源）===== */
+  let boardSearchSeq = 0;
+  function coreTitle(t) {
+    return String(t || '')
+      .replace(/[（(][^)）]*[)）]/g, '')
+      .replace(/第[一二三四五六七八九十百\d]+季/g, '')
+      .replace(/[·・:：|｜—\-].*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function boardSearch(title) {
+    const seq = ++boardSearchSeq;
+    goSearch(title);
+    const core = coreTitle(title);
+    if (!core || core === title) return;
+    // 聚合源的片名通常不带季号/副标题，整名没结果时自动用主名再搜一次
+    setTimeout(() => {
+      if (seq !== boardSearchSeq) return;      // 用户已经换了别的搜索
+      if (state.query !== title) return;
+      if (state.items.length) return;          // 已有结果就不打扰
+      showToast('没匹配到，改用「' + core + '」再搜一次');
+      goSearch(core);
+    }, 6000);
+  }
+
+  function boardCard(it) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bcard';
+    b.title = it.title + (it.rate ? ' · 豆瓣 ' + it.rate : '') + '　点按查找片源';
+    const poster = document.createElement('span');
+    poster.className = 'bcard-poster';
+
+    const putPlaceholder = () => {
+      const ph = document.createElement('span');
+      ph.className = 'bcard-ph';
+      ph.textContent = (it.title || '').slice(0, 2);
+      poster.insertBefore(ph, poster.firstChild);
+    };
+    // 本地没这张海报时的兜底：先问 TMDB 要一张 2:3 竖版，拿不到再退文字卡
+    const tryRemote = () => {
+      if (!window.TMDB || !it.title) { putPlaceholder(); return; }
+      window.TMDB.lookup(it.title, 0).then((v) => {
+        if (!poster.isConnected) return;
+        if (!v || !v.poster) { if (!poster.querySelector('.bcard-ph')) putPlaceholder(); return; }
+        const im = document.createElement('img');
+        im.loading = 'lazy';
+        im.alt = '';
+        im.addEventListener('error', () => im.remove());
+        im.src = v.poster;
+        poster.insertBefore(im, poster.firstChild);
+      }).catch(() => { if (poster.isConnected && !poster.querySelector('.bcard-ph')) putPlaceholder(); });
+    };
+
+    if (it.cover) {
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.alt = '';
+      img.addEventListener('error', () => { img.remove(); tryRemote(); });
+      img.src = it.cover;
+      poster.appendChild(img);
+    } else {
+      tryRemote();
+    }
+
+    const rank = document.createElement('span');
+    rank.className = 'bcard-rank' + (it.rank <= 3 ? ' top' : '');
+    rank.textContent = it.rank;
+    poster.appendChild(rank);
+    if (it.rate) {
+      const rt = document.createElement('span');
+      rt.className = 'bcard-rate';
+      rt.textContent = it.rate;
+      poster.appendChild(rt);
+    }
+    const name = document.createElement('span');
+    name.className = 'bcard-title';
+    name.textContent = it.title;
+    b.appendChild(poster);
+    b.appendChild(name);
+    b.addEventListener('click', () => {
+      showToast('正在聚合源中查找：' + it.title);
+      boardSearch(it.title);
+    });
+    return b;
+  }
+
+  function boardUrl(bd) {
+    const inner = 'https://movie.douban.com/j/search_subjects?type=' + bd.type +
+      '&tag=' + encodeURIComponent(bd.tag) + '&page_limit=' + (CONFIG.boardsLimit || 20) + '&page_start=0';
+    return CONFIG.boardsProxy + encodeURIComponent(inner);
+  }
+
+  async function fetchBoard(bd) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), CONFIG.boardsTimeout || 8000) : null;
+    try {
+      const res = await fetch(boardUrl(bd), { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' });
+      if (!res.ok) throw new Error('http ' + res.status);
+      const data = await res.json();
+      const items = (data.subjects || []).slice(0, CONFIG.boardsLimit || 20).map((x, i) => ({
+        rank: i + 1,
+        title: (x.title || '').replace(/\s+/g, ' ').trim(),
+        rate: x.rate || '',
+        id: x.id || '',
+        cover: x.id ? 'assets/douban/' + x.id + '.jpg' : '', // 有本地缓存海报就用，没有就文字卡
+        url: x.url || ''
+      })).filter((x) => x.title);
+      return items.length ? items : null;
+    } catch (e) {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function loadLocalBoards() {
+    try {
+      const res = await fetch(CONFIG.boardsLocal || 'data/boards.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error('http ' + res.status);
+      const data = await res.json();
+      return (data && data.boards) || [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function renderBoards(boards) {
+    const wrap = $('#boards');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    for (const bd of boards) {
+      const sec = document.createElement('div');
+      sec.className = 'board';
+      const head = document.createElement('div');
+      head.className = 'board-head';
+      head.innerHTML = '<h2 class="board-name">' + esc(bd.name) + '</h2><span class="board-sub">豆瓣榜单 · ' + bd.items.length + ' 部</span>';
+      const rail = document.createElement('div');
+      rail.className = 'rail';
+      for (const it of bd.items) rail.appendChild(boardCard(it));
+      sec.appendChild(head);
+      sec.appendChild(rail);
+      wrap.appendChild(sec);
+    }
+    wrap.hidden = false;
+  }
+
+  /* 榜单：优先运行时从豆瓣中转拉最新，失败回落本地静态索引 */
+  async function loadBoards() {
+    const wrap = $('#boards');
+    if (!wrap) return;
+    // 先用本地快照秒开，避免等中转；随后用线上最新数据替换
+    const local = await loadLocalBoards();
+    if (local.length) renderBoards(local);
+    if (!(CONFIG.boardsProxy && CONFIG.boards && CONFIG.boards.length)) return;
+    const got = await Promise.all(CONFIG.boards.map(async (bd) => ({
+      id: bd.id, name: bd.name, items: await fetchBoard(bd)
+    })));
+    const live = got.filter((x) => x.items && x.items.length);
+    if (!live.length) return;              // 中转不可用：保留本地快照
+    renderBoards(live);
+    wrap.dataset.live = '1';
   }
 
   function cardEl(it, opts) {
@@ -538,6 +705,12 @@
       const isActor = actorTags.includes(t);
       return '<span class="tag' + (isActor ? ' actor' : '') + '" data-q="' + escAttr(t) + '">' + esc(t) + '</span>';
     }).join('');
+
+    // 供 TMDB 元信息层回查（片单仍来自聚合源，元信息只是补充）
+    const yTag = splitTags(it.tags).find((t) => /^(19|20)\d{2}$/.test(t));
+    const yInTitle = (String(it.title || '').match(/(19|20)\d{2}/) || [])[0];
+    art.dataset.t = it.title || '';
+    art.dataset.y = String(yTag || yInTitle || '');
 
     const badge = it.source + ((it.streams && it.streams.length > 1) ? ' ×' + it.streams.length : '');
     if (opts.selectable && state.selected.has(it.key)) art.classList.add('selected');
@@ -1326,6 +1499,7 @@
 
   /* ---------- 初始化 ---------- */
   async function init() {
+    loadBoards();
     /* 版本提示：本地记录版本与当前不一致时，显示更新提示条（不自动跳转，避免平台剥 query 造成循环） */
     try {
       const savedVer = localStorage.getItem('tideflow_ver_v1');

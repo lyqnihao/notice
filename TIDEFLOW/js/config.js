@@ -5,12 +5,27 @@
 const CONFIG = {
   name: '潮汐 TIDEFLOW',
   slogan: '全网免费视频聚合 · 直链播放 · 零广告',
-  version: '1.4.0',
+  version: '1.5.2',
   maxActive: 5,                // 同时启用的源上限（高速通道）
   storeKey: 'tideflow_sources_v1',
   filterKey: 'tideflow_filter_v1',
   currentKey: 'tideflow_current_v1',
   requestTimeout: 10000,
+
+  /* ---------- 首页榜单（豆瓣公开榜单，运行时动态拉取） ----------
+   * 豆瓣接口没有 CORS 头、海报有防盗链，浏览器不能直连，统一走中转代理。
+   * 改这里一处，所有部署的榜单内容自动同步；代理不可用时回落到本地 data/boards.json。
+   */
+  boardsProxy: 'https://lunatvcon.lyqnihao.dpdns.org/?url=',
+  boardsTimeout: 8000,
+  boardsLocal: 'data/boards.json',
+  boards: [
+    { id: 'hot_movie', name: '热门电影', type: 'movie', tag: '热门' },
+    { id: 'hot_tv', name: '热门剧集', type: 'tv', tag: '热门' },
+    { id: 'hot_show', name: '热门综艺', type: 'tv', tag: '综艺' },
+    { id: 'hot_anime', name: '热门动漫', type: 'movie', tag: '动画' }
+  ],
+  boardsLimit: 20,
 };
 
 /* 历史 / 收藏 / 集数保存上限（localStorage 约 5MB，200 条 × 每条约 100 集在安全区间） */
