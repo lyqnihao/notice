@@ -65,6 +65,7 @@ a{color:inherit;text-decoration:none}
 .search-wrap{flex:1;min-width:0}
 .search-row{display:flex;gap:8px;align-items:center}
 .search-row .btn{height:38px;padding:0 14px;font-size:14px}
+.ver-text{margin-left:auto;font-size:11px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
 .search-row input{
   flex:1;min-width:0;height:38px;padding:0 14px;font-size:15px;
   border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);
@@ -119,8 +120,6 @@ a{color:inherit;text-decoration:none}
 .sidebar-foot .foot-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sidebar-foot .foot-row + .foot-row{margin-top:7px}
 .sidebar-foot .btn{flex-shrink:0}
-.sidebar-foot .version-row{border-top:1px dashed var(--border);padding-top:7px}
-.sidebar-foot .version-row .ver{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
 
 .tree-item{
   display:flex;align-items:center;gap:8px;padding:8px 10px;margin-bottom:2px;
@@ -257,15 +256,24 @@ a{color:inherit;text-decoration:none}
 .calclock .clock{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px;color:var(--accent)}
 .calclock .clock .sec{font-size:18px;color:var(--text-faint)}
 .calclock .date{font-size:14px;color:var(--text-dim);margin-top:2px}
-.calclock .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:10px;
+.calclock .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:8px;
   font-size:11.5px;text-align:center;align-content:start}
 .calclock .calendar .dow{color:var(--text-faint);padding:1px 0}
-.calclock .calendar .day{padding:2px 0;border-radius:5px;color:var(--text-dim);
-  display:flex;align-items:center;justify-content:center;min-height:20px}
+.calclock .calendar .day{position:relative;padding:2px 0 1px;border-radius:5px;color:var(--text-dim);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:30px;line-height:1.15}
+.calclock .calendar .day .dn{font-style:normal;font-weight:600}
+.calclock .calendar .day .lbl{font-style:normal;font-size:9px;color:var(--text-faint);white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.calclock .calendar .day .lbl.fest{color:var(--accent);font-weight:600}
+.calclock .calendar .day .hm{position:absolute;top:0;right:1px;font-style:normal;font-size:8px;line-height:1}
+.calclock .calendar .day .hm.off{color:#3ec98f}
+.calclock .calendar .day .hm.work{color:#e5a13b}
 .calclock .calendar .day.other{color:var(--text-faint);opacity:.4}
 .calclock .calendar .day.today{background:var(--accent);color:#08231d;font-weight:700}
+.calclock .calendar .day.today .lbl,.calclock .calendar .day.today .lbl.fest,.calclock .calendar .day.today .hm.off,.calclock .calendar .day.today .hm.work{color:#08231d}
 .calclock .calendar .day.weekend{color:#e5534b}
 .calclock .calendar .day.today.weekend{color:#08231d}
+.calclock .calendar .day.festival:not(.today){background:rgba(39,195,162,.12)}
 
 /* ===== 引擎收起与管理 ===== */
 .engine-toggle{flex-shrink:0}
@@ -310,6 +318,7 @@ code{background:var(--logo-bg);padding:1px 5px;border-radius:5px;font-size:12px}
   .content{padding:14px 12px 70px}
   .group-head h2{font-size:18px}
   .search-row .btn{padding:0 10px}
+  .ver-text{font-size:10px}
 }
 
 /* 手机端：普通卡固定两列，功能卡整行自适应高度 */
@@ -321,7 +330,8 @@ code{background:var(--logo-bg);padding:1px 5px;border-radius:5px;font-size:12px}
   .card-body .name{font-size:12px}
   .card-body .desc{font-size:10px}
   .card.widget-card{grid-column:1/-1;grid-row:auto;min-height:0}
-  .calclock .calendar .day{min-height:20px}
+  .calclock .calendar .day{min-height:28px}
+  .calclock .calendar .day .lbl{font-size:8px}
 }
 
 /* ===== 管理面板（仿「引擎」展开区） ===== */

@@ -1,9 +1,9 @@
-/* ===== Sun Nav 导航页逻辑 v1.4.4-test.1（独立 favicon.svg · 测试版） ===== */
+/* ===== Sun Nav 导航页逻辑 v1.4.5-test.1（农历节假日 · 测试版） ===== */
 (function () {
 'use strict';
 
 /* ---------- 版本号（侧栏底部展示，修改时同步 README / data.js 头部注释） ---------- */
-var APP_VERSION = 'v1.4.4-test.1';
+var APP_VERSION = 'v1.4.5-test.1';
 /* 重置后保留的固定功能分组名 */
 var TOOL_GROUP_TITLE = '功能工具';
 
@@ -1870,6 +1870,106 @@ function probeSites() {
   });
 }
 
+
+/* ---------- 农历与节假日（内置精简算法，1900-2100，数据经 lunar-javascript 交叉验证） ---------- */
+var LUNAR_INFO = [
+  0x4bd8, 0x4ae0, 0xa570, 0x54d5, 0xd260, 0xd950, 0x16554, 0x56a0, 0x9ad0, 0x55d2,
+  0x4ae0, 0xa5b6, 0xa4d0, 0xd250, 0x1d255, 0xb540, 0xd6a0, 0xada2, 0x95b0, 0x14977,
+  0x4970, 0xa4b0, 0xb4b5, 0x6a50, 0x6d40, 0x1ab54, 0x2b60, 0x9570, 0x52f2, 0x4970,
+  0x6566, 0xd4a0, 0xea50, 0x16a95, 0x5ad0, 0x2b60, 0x186e3, 0x92e0, 0x1c8d7, 0xc950,
+  0xd4a0, 0x1d8a6, 0xb550, 0x56a0, 0x1a5b4, 0x25d0, 0x92d0, 0xd2b2, 0xa950, 0xb557,
+  0x6ca0, 0xb550, 0x15355, 0x4da0, 0xa5b0, 0x14573, 0x52b0, 0xa9a8, 0xe950, 0x6aa0,
+  0xaea6, 0xab50, 0x4b60, 0xaae4, 0xa570, 0x5260, 0xf263, 0xd950, 0x5b57, 0x56a0,
+  0x96d0, 0x4dd5, 0x4ad0, 0xa4d0, 0xd4d4, 0xd250, 0xd558, 0xb540, 0xb6a0, 0x195a6,
+  0x95b0, 0x49b0, 0xa974, 0xa4b0, 0xb27a, 0x6a50, 0x6d40, 0xaf46, 0xab60, 0x9570,
+  0x4af5, 0x4970, 0x64b0, 0x74a3, 0xea50, 0x6b58, 0x5ac0, 0xab60, 0x96d5, 0x92e0,
+  0xc960, 0xd954, 0xd4a0, 0xda50, 0x7552, 0x56a0, 0xabb7, 0x25d0, 0x92d0, 0xcab5,
+  0xa950, 0xb4a0, 0xbaa4, 0xad50, 0x55d9, 0x4ba0, 0xa5b0, 0x15176, 0x52b0, 0xa930,
+  0x7954, 0x6aa0, 0xad50, 0x5b52, 0x4b60, 0xa6e6, 0xa4e0, 0xd260, 0xea65, 0xd530,
+  0x5aa0, 0x76a3, 0x96d0, 0x4afb, 0x4ad0, 0xa4d0, 0x1d0b6, 0xd250, 0xd520, 0xdd45,
+  0xb5a0, 0x56d0, 0x55b2, 0x49b0, 0xa577, 0xa4b0, 0xaa50, 0x1b255, 0x6d20, 0xada0,
+  0x14b63, 0x9370, 0x49f8, 0x4970, 0x64b0, 0x168a6, 0xea50, 0x6b20, 0x1a6c4, 0xaae0,
+  0x92e0, 0xd2e3, 0xc960, 0xd557, 0xd4a0, 0xda50, 0x5d55, 0x56a0, 0xa6d0, 0x55d4,
+  0x52d0, 0xa9b8, 0xa950, 0xb4a0, 0xb6a6, 0xad50, 0x55a0, 0xaba4, 0xa5b0, 0x52b0,
+  0xb273, 0x6930, 0x7337, 0x6aa0, 0xad50, 0x14b55, 0x4b60, 0xa570, 0x54e4, 0xd160,
+  0xe968, 0xd520, 0xdaa0, 0x16aa6, 0x56d0, 0x4ae0, 0xa9d4, 0xa2d0, 0xd150, 0xf252,
+  0xd520
+];
+function lYearDays(y) { var sum = 348; for (var i = 0x8000; i > 0x8; i >>= 1) sum += (LUNAR_INFO[y-1900] & i) ? 1 : 0; return sum + leapDays(y); }
+function leapMonth(y) { return LUNAR_INFO[y-1900] & 0xf; }
+function leapDays(y) { var lm = leapMonth(y); return lm ? ((LUNAR_INFO[y-1900] & 0x10000) ? 30 : 29) : 0; }
+function monthDays(y, m) { return (LUNAR_INFO[y-1900] & (0x10000 >> m)) ? 30 : 29; }
+var CN_DIGITS = ['零','一','二','三','四','五','六','七','八','九','十'];
+function cnDay(d) {
+  if (d === 10) return '初十'; if (d === 20) return '二十'; if (d === 30) return '三十';
+  if (d < 10) return '初' + CN_DIGITS[d];
+  if (d < 20) return '十' + CN_DIGITS[d - 10];
+  return '廿' + CN_DIGITS[d - 20];
+}
+function cnMonth(m) { return m === 1 ? '正' : (m <= 10 ? CN_DIGITS[m] : (m === 11 ? '冬' : '腊')); }
+function solarToLunar(y, m, d) {
+  if (y < 1900 || y > 2100) return null;
+  var offset = Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(1900, 0, 31)) / 86400000);
+  if (offset < 0) return null;
+  var i, temp = 0;
+  for (i = 1900; i < 2101 && offset > 0; i++) { temp = lYearDays(i); offset -= temp; }
+  if (offset < 0) { offset += temp; i--; }
+  var ly = i, leap = leapMonth(ly), isLeap = false;
+  for (i = 1; i < 13 && offset > 0; i++) {
+    if (leap > 0 && i === leap + 1 && !isLeap) { --i; isLeap = true; temp = leapDays(ly); }
+    else { temp = monthDays(ly, i); }
+    if (isLeap && i === leap + 1) isLeap = false;
+    offset -= temp;
+  }
+  if (offset === 0 && leap > 0 && i === leap + 1) { if (isLeap) { isLeap = false; } else { isLeap = true; --i; } }
+  if (offset < 0) { offset += temp; --i; }
+  return { year: ly, month: i, day: offset + 1, isLeap: isLeap };
+}
+/* 农历节日：月-日 → 名称（除夕按腊月最后一天动态判断） */
+var LUNAR_FESTIVALS = {
+  '1-1':'春节', '1-15':'元宵', '2-2':'龙抬头', '5-5':'端午',
+  '7-7':'七夕', '7-15':'中元', '8-15':'中秋', '9-9':'重阳',
+  '12-8':'腊八', '12-23':'小年'
+};
+/* 公历节日：月-日 → 名称 */
+var SOLAR_FESTIVALS = {
+  '1-1':'元旦', '2-14':'情人节', '3-8':'妇女节', '3-12':'植树节',
+  '4-1':'愚人节', '5-1':'劳动节', '5-4':'青年节', '6-1':'儿童节',
+  '7-1':'建党节', '8-1':'建军节', '9-10':'教师节', '10-1':'国庆',
+  '11-11':'光棍节', '12-24':'平安夜', '12-25':'圣诞'
+};
+/* 法定节假日与调休（数据来源：国务院办公厅通知；每年需更新）
+   off = 放假日期（月-日），work = 补班日期（月-日） */
+var HOLIDAYS = {
+  2026: {
+    off: ['1-1','1-2','1-3','2-15','2-16','2-17','2-18','2-19','2-20','2-21','2-22','2-23',
+          '4-4','4-5','4-6','5-1','5-2','5-3','5-4','5-5','6-19','6-20','6-21',
+          '9-25','9-26','9-27','10-1','10-2','10-3','10-4','10-5','10-6','10-7'],
+    work: ['1-4','2-14','2-28','5-9','9-20','10-10']
+  }
+};
+function holidayInfo(y, m, d) {
+  var h = HOLIDAYS[y]; if (!h) return null;
+  var key = m + '-' + d;
+  if (h.off.indexOf(key) >= 0) return 'off';
+  if (h.work.indexOf(key) >= 0) return 'work';
+  return null;
+}
+/* 返回某公历日期的日历副标题：节日 > 农历，以及假期标记 */
+function dayInfo(y, m, d) {
+  var l = solarToLunar(y, m, d);
+  var text = '', isFestival = false;
+  if (l) {
+    var lmKey = l.month + '-' + l.day;
+    if (!l.isLeap && LUNAR_FESTIVALS[lmKey]) { text = LUNAR_FESTIVALS[lmKey]; isFestival = true; }
+    else if (!l.isLeap && l.month === 12 && l.day === monthDays(l.year, 12)) { text = '除夕'; isFestival = true; }
+    if (!text) text = cnDay(l.day);
+  }
+  var sk = m + '-' + d;
+  if (SOLAR_FESTIVALS[sk] && (!isFestival || text === cnDay(l ? l.day : 0))) { text = SOLAR_FESTIVALS[sk]; isFestival = true; }
+  return { text: text, festival: isFestival, holiday: holidayInfo(y, m, d) };
+}
+
 /* 日历时钟 */
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 var clLastDay = null;
@@ -1898,14 +1998,20 @@ function renderCalendar(cal, now) {
   });
   var prevDays = new Date(y, m, 0).getDate();
   for (var i = 0; i < startDow; i++) {
-    html += '<span class="day other">' + (prevDays - startDow + i + 1) + '</span>';
+    html += '<span class="day other"><i class="dn">' + (prevDays - startDow + i + 1) + '</i><i class="lbl"></i></span>';
   }
   for (var d = 1; d <= daysInMonth; d++) {
     var dow = new Date(y, m, d).getDay();
+    var info = dayInfo(y, m + 1, d);
     var cls = 'day';
     if (dow === 0 || dow === 6) cls += ' weekend';
     if (d === now.getDate()) cls += ' today';
-    html += '<span class="' + cls + '">' + d + '</span>';
+    if (info.holiday === 'off') cls += ' hol-off';
+    if (info.holiday === 'work') cls += ' hol-work';
+    if (info.festival) cls += ' festival';
+    var mark = info.holiday === 'off' ? '<i class="hm off">休</i>' : (info.holiday === 'work' ? '<i class="hm work">班</i>' : '');
+    html += '<span class="' + cls + '" title="' + (info.text || '') + (info.holiday === 'off' ? ' · 放假' : (info.holiday === 'work' ? ' · 补班' : '')) + '">' +
+      '<i class="dn">' + d + '</i><i class="lbl' + (info.festival ? ' fest' : '') + '">' + escapeHtml(info.text || '') + '</i>' + mark + '</span>';
   }
   cal.innerHTML = html;
 }

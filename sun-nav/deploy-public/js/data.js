@@ -1,5 +1,5 @@
 // Sun Nav 导航页 - 站点数据
-// 版本: v1.4.4（独立 favicon.svg）
+// 版本: v1.4.5（农历节假日 + 版本号移顶栏）
 window.SUN_PANEL_DATA = [
   {
     "title": "功能工具",
