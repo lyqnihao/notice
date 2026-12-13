@@ -253,9 +253,18 @@ a{color:inherit;text-decoration:none}
 .ipinfo .ip{font-weight:700;color:var(--accent)}
 .ipmonitor .status-line{font-size:12px;color:var(--text-faint);margin-bottom:8px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.calclock .clock{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px;color:var(--accent)}
+.calclock .clock{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px;color:var(--accent);
+  display:flex;align-items:baseline;gap:6px}
 .calclock .clock .sec{font-size:18px;color:var(--text-faint)}
-.calclock .date{font-size:14px;color:var(--text-dim);margin-top:2px}
+.calclock .clock .dow{font-size:14px;font-weight:600;color:var(--text-dim);letter-spacing:0;margin-left:2px}
+.calclock .cal-nav{display:flex;align-items:center;gap:3px;margin-top:6px;margin-bottom:1px}
+.calclock .cal-nav-btn{flex:0 0 auto;min-width:22px;height:20px;padding:0 4px;font-size:12px;line-height:1;
+  border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--text-dim);cursor:pointer}
+.calclock .cal-nav-btn:hover{color:var(--accent);border-color:var(--accent)}
+.calclock .cal-title{flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--text);white-space:nowrap}
+.calclock .cal-title .cal-lunar{font-size:10.5px;font-weight:500;color:var(--accent);margin-left:2px}
+.calclock .cal-title .cal-nonmonth{font-size:10px;font-weight:400;color:var(--text-faint);margin-left:2px}
+.calclock .cal-nav-btn.cal-today{font-size:11px}
 .calclock .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:8px;
   font-size:11.5px;text-align:center;align-content:start}
 .calclock .calendar .dow{color:var(--text-faint);padding:1px 0}

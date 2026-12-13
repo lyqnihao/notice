@@ -1,9 +1,9 @@
-/* ===== Sun Nav 导航页逻辑 v1.4.5（农历节假日 + 版本号移顶栏） ===== */
+/* ===== Sun Nav 导航页逻辑 v1.4.6（日历翻页 + 时钟精简 + 农历月份） ===== */
 (function () {
 'use strict';
 
 /* ---------- 版本号（侧栏底部展示，修改时同步 README / data.js 头部注释） ---------- */
-var APP_VERSION = 'v1.4.5';
+var APP_VERSION = 'v1.4.6';
 /* 重置后保留的固定功能分组名 */
 var TOOL_GROUP_TITLE = '功能工具';
 
@@ -1781,12 +1781,26 @@ function buildWidget(item) {
     card.innerHTML =
       '<div class="widget calclock">' +
         '<div class="widget-body">' +
-          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span></div>' +
-          '<div class="date" id="calclock-date"></div>' +
+          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span><span id="calclock-dow" class="dow"></span></div>' +
+          '<div class="cal-nav">' +
+            '<button type="button" class="cal-nav-btn" data-cal-nav="-12" title="上一年">«</button>' +
+            '<button type="button" class="cal-nav-btn" data-cal-nav="-1" title="上一月">‹</button>' +
+            '<span class="cal-title"></span>' +
+            '<button type="button" class="cal-nav-btn" data-cal-nav="1" title="下一月">›</button>' +
+            '<button type="button" class="cal-nav-btn" data-cal-nav="12" title="下一年">»</button>' +
+            '<button type="button" class="cal-nav-btn cal-today" data-cal-nav="today" title="回到本月">今</button>' +
+          '</div>' +
           '<div class="calendar" id="calclock-cal"></div>' +
         '</div>' +
       '</div>';
     card.id = 'calclock-root';
+    Array.prototype.forEach.call(card.querySelectorAll('[data-cal-nav]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var a = btn.getAttribute('data-cal-nav');
+        if (a === 'today') clGoToday();
+        else clNav(parseInt(a, 10));
+      });
+    });
   }
   return card;
 }
@@ -1973,23 +1987,52 @@ function dayInfo(y, m, d) {
 /* 日历时钟 */
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 var clLastDay = null;
+/* 翻页状态：null 表示跟随真实当月；翻页后固定为用户查看的年月 */
+var clViewY = null, clViewM = null;
+function clNav(delta) {
+  var base = (clViewY === null || clViewM === null) ? new Date() : new Date(clViewY, clViewM, 1);
+  var target = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+  clViewY = target.getFullYear(); clViewM = target.getMonth();
+  var cal = document.getElementById('calclock-cal');
+  if (cal) renderCalendar(cal, new Date(clViewY, clViewM, 1));
+}
+function clGoToday() {
+  clViewY = null; clViewM = null;
+  var cal = document.getElementById('calclock-cal');
+  if (cal) renderCalendar(cal, new Date());
+}
 function clTick() {
   var now = new Date();
   var h = pad(now.getHours()), m = pad(now.getMinutes()), s = pad(now.getSeconds());
   var t = document.getElementById('calclock-time');
   if (t) t.textContent = h + ':' + m + ':' + s;
-  var d = document.getElementById('calclock-date');
-  if (d) d.textContent = now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 ' +
-    '星期' + '日一二三四五六'.charAt(now.getDay());
+  var dow = document.getElementById('calclock-dow');
+  if (dow) dow.textContent = '周' + '日一二三四五六'.charAt(now.getDay());
   var cal = document.getElementById('calclock-cal');
-  if (cal && (clLastDay !== now.getDate() || cal.dataset.month != now.getMonth())) {
-    renderCalendar(cal, now);
+  /* 翻页查看其它月份时，时钟 tick 不把日历拉回当月；仅在查看当月且跨日时刷新 */
+  var viewY = clViewY === null ? now.getFullYear() : clViewY;
+  var viewM = clViewM === null ? now.getMonth() : clViewM;
+  var key = viewY + '-' + viewM;
+  if (cal && (cal.dataset.key !== key || (clViewY === null && clLastDay !== now.getDate()))) {
+    renderCalendar(cal, new Date(viewY, viewM, 1));
     clLastDay = now.getDate();
   }
 }
-function renderCalendar(cal, now) {
-  cal.dataset.month = now.getMonth();
-  var y = now.getFullYear(), m = now.getMonth();
+function renderCalendar(cal, viewDate) {
+  var now = new Date();                 // 真实今天，仅用于 today 高亮
+  var realKey = now.getFullYear() + '-' + now.getMonth();
+  var viewKey = viewDate.getFullYear() + '-' + viewDate.getMonth();
+  cal.dataset.key = viewKey;
+  cal.dataset.month = viewDate.getMonth();
+  var titleEl = cal.parentNode.querySelector('.cal-title');
+  if (titleEl) {
+    var vm = solarToLunar(viewDate.getFullYear(), viewDate.getMonth() + 1, 15);
+    var lunarTxt = vm ? ('农历' + (vm.isLeap ? '闰' : '') + cnMonth(vm.month) + '月') : '';
+    titleEl.innerHTML = viewDate.getFullYear() + '年' + (viewDate.getMonth() + 1) + '月' +
+      (lunarTxt ? ' <span class="cal-lunar">' + lunarTxt + '</span>' : '') +
+      (viewKey === realKey ? '' : ' <span class="cal-nonmonth">非本月</span>');
+  }
+  var y = viewDate.getFullYear(), m = viewDate.getMonth();
   var startDow = new Date(y, m, 1).getDay();
   var daysInMonth = new Date(y, m + 1, 0).getDate();
   var html = '';
@@ -2005,7 +2048,7 @@ function renderCalendar(cal, now) {
     var info = dayInfo(y, m + 1, d);
     var cls = 'day';
     if (dow === 0 || dow === 6) cls += ' weekend';
-    if (d === now.getDate()) cls += ' today';
+    if (viewKey === realKey && d === now.getDate()) cls += ' today';
     if (info.holiday === 'off') cls += ' hol-off';
     if (info.holiday === 'work') cls += ' hol-work';
     if (info.festival) cls += ' festival';
