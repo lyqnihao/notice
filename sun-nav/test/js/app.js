@@ -1,9 +1,9 @@
-/* ===== Sun Nav 导航页逻辑 v1.4.7（农历干支生肖 · 英文月份 · 标题双行农历跟随翻页） ===== */
+/* ===== Sun Nav 导航页逻辑 v1.4.8（日历右上角「查询老黄历」按钮） ===== */
 (function () {
 'use strict';
 
 /* ---------- 版本号（侧栏底部展示，修改时同步 README / data.js 头部注释） ---------- */
-var APP_VERSION = 'v1.4.7';
+var APP_VERSION = 'v1.4.8';
 /* 重置后保留的固定功能分组名 */
 var TOOL_GROUP_TITLE = '功能工具';
 
@@ -1781,7 +1781,8 @@ function buildWidget(item) {
     card.innerHTML =
       '<div class="widget calclock">' +
         '<div class="widget-body">' +
-          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span></div>' +
+          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span>' +
+            '<button type="button" class="cal-huangli-btn" title="在新标签页打开老黄历网站">查询老黄历</button></div>' +
           '<div class="cal-nav">' +
             '<button type="button" class="cal-nav-btn" data-cal-nav="-12" title="上一年">«</button>' +
             '<button type="button" class="cal-nav-btn" data-cal-nav="-1" title="上一月">‹</button>' +
@@ -1800,6 +1801,10 @@ function buildWidget(item) {
         if (a === 'today') clGoToday();
         else clNav(parseInt(a, 10));
       });
+    });
+    var hlBtn = card.querySelector('.cal-huangli-btn');
+    if (hlBtn) hlBtn.addEventListener('click', function () {
+      window.open('https://laohuangli.info/', '_blank', 'noopener');
     });
   }
   return card;

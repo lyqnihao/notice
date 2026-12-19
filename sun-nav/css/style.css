@@ -256,6 +256,9 @@ a{color:inherit;text-decoration:none}
 .calclock .clock{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px;color:var(--accent);
   display:flex;align-items:baseline;gap:6px}
 .calclock .clock .sec{font-size:18px;color:var(--text-faint)}
+.calclock .clock .cal-huangli-btn{margin-left:auto;flex:0 0 auto;align-self:center;font-size:11px;font-weight:600;line-height:1;
+  padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text-dim);cursor:pointer;white-space:nowrap}
+.calclock .clock .cal-huangli-btn:hover{color:var(--accent);border-color:var(--accent);background:rgba(39,195,162,.08)}
 .calclock .cal-nav{display:flex;align-items:center;gap:3px;margin-top:6px;margin-bottom:1px}
 .calclock .cal-nav-btn{flex:0 0 auto;min-width:22px;height:20px;padding:0 4px;font-size:12px;line-height:1;
   border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--text-dim);cursor:pointer}
@@ -340,6 +343,7 @@ code{background:var(--logo-bg);padding:1px 5px;border-radius:5px;font-size:12px}
   .card-body .name{font-size:12px}
   .card-body .desc{font-size:10px}
   .card.widget-card{grid-column:1/-1;grid-row:auto;min-height:0}
+  .calclock .clock .cal-huangli-btn{font-size:10px;padding:3px 6px}
   .calclock .calendar .day{min-height:28px}
   .calclock .calendar .day .lbl{font-size:8px}
 }
