@@ -7,7 +7,7 @@
 >
 > ⚠️ **数据层随部署方式而变，且各部署相互独立**：只有 **Cloudflare Worker + KV** 部署具备**服务端数据库**（KV 键值库）与多端同步；在线预览站、GitHub Pages 等纯静态部署**没有服务端数据库**，数据存各自浏览器 localStorage，彼此不共享、也不跨设备同步。详见下方「数据层与部署独立性」。
 
-当前版本：**v1.4.6**
+当前版本：**v1.4.7**
 
 ## 功能特性
 
@@ -79,6 +79,7 @@ sun-nav/
 
 | 日期 | 部署地址 | 说明 |
 | --- | --- | --- |
+| 2026-12-19 | https://af5216a4a1143e54e.app.workbuddy.host/?sharecode=L6MHTSDGZ2 | **v1.4.7 农历干支生肖 + 英文月份 + 双行农历（同一正式版号下三轮测试 test.1~test.3 后转正）**：① 时间行「周X」改为农历并追加干支生肖（如「农历丙午马年冬月」），后按需求去掉时间行农历避免与标题重复；② 原农历位置（翻页标题行）改放英文月份全词（January~December，不用三字母简称，方便记拼写）；③ 翻页标题改双行——第一行公历年月+英文月份+非本月标记，第二行农历（按查看月月中换算、跟随翻页、含干支生肖、小字 accent 色）。三轮测试版依次 `v1.4.7-test.1`（干支生肖）、`test.2`（英文月份）、`test.3`（双行农历），归档于 `sun-nav/test/`。同时修复源码 `js/app.js` 版本号停留 v1.4.6 但内容被测试污染的隐患，四处（源码/正式部署/归档/测试）统一为 v1.4.7。jsdom 实测累计 38 项通过（英文月份20 + 双行9 + 正式版9） |
 | 2026-12-14 | https://af5216a4a1143e54e.app.workbuddy.host/?sharecode=L6MHTSDGZ2 | **v1.4.6 日历翻页 + 时钟精简 + 农历月份（同一正式版号下三轮测试修订 test.1~test.3 后转正，验证「正式版号只跳一码、测试版号按轮次递增」新规则）**：① 日历左上角新增翻页导航条——上一年«/下一年»、上一月‹/下一月›、回到本月「今」，标题显示查看年月，翻页后时钟 tick 不再把日历拉回本月，非本月标「非本月」；② 精简时钟行——删除重复的「年月日+星期」第二行，改为在时间右侧显示精简「周X」；③ 翻页标题追加农历月份（按月中15号换算，青绿小字弱化，闰月标「农历闰X月」）。三轮测试版依次标记 `v1.4.6-test.1`（翻页）、`v1.4.6-test.2`（时钟精简）、`v1.4.6-test.3`（农历月份），归档于 `sun-nav/test/`。jsdom 实测累计 25 项通过（翻页10 + 时钟7 + 农历标题8） |
 | 2026-12-12 | https://af5216a4a1143e54e.app.workbuddy.host/?sharecode=L6MHTSDGZ2 | **v1.4.5 农历节假日 + 版本号移顶栏（测试版 v1.4.5-test.1 实测通过后转正）**：① 「功能工具」日历新增农历与节假日——内置精简农历算法（1900-2100，数据表经 lunar-javascript 全量程交叉验证 9644/9648，差异仅 1900 年基准日前），显示农历日（初一/十五/廿三等）+ 农历节日（春节/元宵/端午/七夕/中秋/重阳/腊八/小年/除夕）+ 公历节日（元旦/劳动节/国庆等）；② 标注国务院法定节假日：放假标「休」、补班标「班」（2026 年数据已内置，来源中国政府网，每年需更新 HOLIDAYS 表）；③ 版本号显示从侧栏底部移到顶栏右侧「日夜/分类/管理」按钮行末尾，纯文本靠右、不占额外空间（窄屏适配）；④ 删除侧栏版本行。jsdom 实测 15/15 通过（春节/中秋/端午/元旦/法定调休/渲染标记）+ 顶栏位置与纯文本样式验证通过 |
 | 2026-11-25 | https://af5216a4a1143e54e.app.workbuddy.host/?sharecode=L6MHTSDGZ2 | **v1.4.4 独立 favicon 图标（测试版 v1.4.4-test.1 实测通过后转正）**：① 定位「浏览器标签不显示 logo」根因——浏览器请求图标不会带页面 `?sharecode=`，workbuddy 对无 sharecode 的资源请求返回 403「链接不完整」，图标根本下载不到；② 内联 `data:image/svg+xml` 在部分浏览器（尤其手机端）不显示，改为**独立图标文件**，同时提供 **ICO / PNG / SVG 三种格式**（手机浏览器多只认 ICO/PNG），并在 href 内嵌 `sharecode` + `?v=版本号` 参数兼顾鉴权与缓存刷新；③ 测试版置于原地址 `/test/` 子目录实测通过（不覆盖正式版、不推 GitHub），转正后测试版归档至 `sun-nav/test/`。正式版 `deploy-public/` 已移除 test/ 子目录。jsdom 无关（纯资源改动），线上三格式均验证 HTTP 200。版本号 v1.4.4 |
@@ -94,6 +95,7 @@ sun-nav/
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| v1.4.7 | 2026-12-19 | **农历干支生肖 + 英文月份 + 双行农历**：① 时间行「周X」换成农历并追加干支生肖（如「农历丙午马年冬月」），后按需求去掉时间行农历（避免与标题重复）；② 原农历位置（翻页标题行）放英文月份全词（January~December，不用三字母简称，帮记拼写）；③ 翻页标题改双行——第一行公历年月+英文月份+非本月标记，第二行农历（按查看月月中换算、跟随翻页、干支生肖、小字 accent 色）。测试版按轮次 v1.4.7-test.1（干支生肖）→test.2（英文月份）→test.3（双行农历）实测后转正。jsdom 累计 38 项通过（英文月份20 + 双行9 + 正式版9）。 |
 | v1.4.6 | 2026-12-14 | **日历翻页 + 时钟精简 + 农历月份**：日历左上角新增年/月翻页导航与「今」回本月；删除重复年月日行、时间右侧加「周X」；翻页标题加农历月份。同一正式版号下分三轮 test.1~test.3 实测后转正。 |
 | v1.4.5 | 2026-12-12 | **农历节假日 + 版本号移顶栏**：日历内置农历算法（1900-2100，交叉验证通过）+ 农历/公历节日 + 国务院法定节假日放假「休」/补班「班」标注（2026 数据，每年更新）；版本号从侧栏底部移至顶栏右侧按钮行末尾，纯文本靠右。 |
 | v1.4.4 | 2026-11-25 | **独立 favicon 图标（ICO/PNG/SVG 三格式）**：修复浏览器标签页不显示 logo——根因为浏览器请求 favicon 不带页面 `sharecode` 被 workbuddy 403 拦截，且手机浏览器多不支持 SVG 图标；改为独立 `favicon.ico/png/svg` 三格式，href 内嵌 sharecode 与版本号参数。测试版 `v1.4.4-test.1` 实测通过后转正，归档至 `sun-nav/test/`。 |
@@ -267,6 +269,30 @@ Cloudflare 的 `SITE_PASSWORD` 由后端校验，只在部署到 Cloudflare 时�
 >   - **非代码级更新**（无新版本号，如文档修订、清理残留、部署/配置维护）：同样以项目名开头，写为 **`Sun-Nav_中文修订原因`**，如 `Sun-Nav_文档：补充数据层与部署独立性说明`。
 >   - **【多项目防混淆·强制提醒】** 本对话若接到**其它目录的项目**（非 `sun-nav/`），必须**先提醒用户**并**换用该项目自己的项目名 + 版本号**（格式 `项目名_版本号`），严禁把 Sun-Nav 的项目名套用到别的项目上；项目名由该项目的目录/产品名确定，必要时先向用户确认。
 > - 推送前先 `git status` 确认改动范围、只提交本次相关内容；推送后核对远端最新提交与文件状态，确认同步成功。
+>
+> **【总要求·GitHub 推送执行方法（2026-12-17 固化，跨对话可复用）】** 新对话/其它对话若推送失败，按本节逐条执行，不要自行改用 `gh auth login` 或裸 token：
+>
+> 1. **通道（两条，均走网关代理认证）**：
+>    - **MCP 连接器工具**：`mcp__github__*`（`get_file_contents` / `push_files` / `get_commit` / `get_me`），经 `ToolSearch` 加载后用 `DeferExecuteTool` 调用；用于查文件、推纯文本。
+>    - **REST API**：`api.github.com`，用于推二进制 zip、原子提交、回读校验（连接器 `push_files` 不支持二进制）。
+>    - **不使用 gh CLI**（`gh auth status` 显示未登录是正常的，别去 `gh auth login`）。
+> 2. **环境自检**（先做，缺项就在该环境重新授权）：
+>    - `cat ~/.codebuddy/.mcp.json | grep github` → 应有 `github` 项指向 `agent-gateway.auth-proxy.local/mcp`；
+>    - `ls /root/.codebuddy/skills/github-connector/scripts/get_token.sh` → 应存在；
+>    - 授权是**环境/沙箱级**，不是仓库级；同一 token 可访问 `lyqnihao/notice` 全部目录，"夜潮"等其它对话失效多因所在环境缺配置或走了 gh CLI 通道。
+> 3. **每次操作前现取 token**（关键：不复用旧值、不写明文）：
+>    ```bash
+>    source /root/.codebuddy/skills/github-connector/scripts/get_token.sh github >/dev/null 2>&1
+>    # 脚本从网关 http://github.agent-gateway.auth-proxy.local/_internal/accesstoken 取新 token，
+>    # 导出 $GITHUB_TOKEN 并写入 ~/.zshrc；禁止 echo token 或把 token 明文写进命令/文件。
+>    curl -s -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user \
+>      | python3 -c "import sys,json;print(json.load(sys.stdin).get('login'))"   # 应输出 lyqnihao
+>    ```
+> 4. **推送策略**：纯文本文件优先 `mcp__github__push_files`；二进制（zip）或需原子提交用 REST API：
+>    `git/ref/heads/main` 取 base_sha → `git/blobs`(base64) → `git/trees`(base_tree) → `git/commits` → `PATCH git/refs/heads/main`。
+>    回读校验：`git blob sha = sha1("blob <len>\0"+data)` 比对远端 tree，确认逐字节一致且 HEAD==新 commit。
+> 5. **401/403 处理**：如实提示用户"GitHub OAuth 授权已失效，请在 CodeBuddy 设置 → 连接器 → 重新授权 GitHub"；**不要自行重试绕过**，用户授权后重新 `source get_token.sh` 再操作。
+> 6. **推送后**：等待并检查 Actions（`Deploy Sun Nav to Cloudflare` / `Deploy GitHub Pages` 均 success），回读 GitHub Pages 正式版与测试归档的 `js/app.js` 版本行确认同步。
 
 > **【总要求·测试版归档】** 以后的测试版**不另开部署地址、不占用正式版地址**：在 GitHub 仓库 `sun-nav/` 目录下建 `test/` 子目录，把测试版构建推送到 `lyqnihao/notice` 的 `main`，由 GitHub Pages 发布整个仓库后可直接访问 `sun-nav/test/`。测试版与正式版 `sun-nav/` 根目录文件互不覆盖，且**不参与 Cloudflare Worker 部署**（`[assets]` 只取 `deploy-public/`）。测试版可保留自己的 `TEST` 标识与独立版本号（如 `v1.4.0-test.N`），便于区分。
 >
@@ -304,13 +330,14 @@ python3 tools/prune-packages.py --list     # 打印当前保留清单
 ### 部署地址与存档
 
 - **部署超链接（在线预览，始终为最新版，可直接打开检查）**：https://af5216a4a1143e54e.app.workbuddy.host/?sharecode=L6MHTSDGZ2
-- **最新版代码包下载链接**：https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.6.zip?sharecode=L6MHTSDGZ2
+- **最新版代码包下载链接**：https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.7.zip?sharecode=L6MHTSDGZ2
 
 当前线上代码包存档（**最新版本在最前**）：
 
 | 版本 | 下载链接 |
 | --- | --- |
-| **v1.4.6（最新）** | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.6.zip?sharecode=L6MHTSDGZ2 |
+| **v1.4.7（最新）** | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.7.zip?sharecode=L6MHTSDGZ2 |
+| v1.4.6 | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.6.zip?sharecode=L6MHTSDGZ2 |
 | v1.4.5 | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.5.zip?sharecode=L6MHTSDGZ2 |
 | v1.4.4 | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.4.zip?sharecode=L6MHTSDGZ2 |
 | v1.4.3 | https://af5216a4a1143e54e.app.workbuddy.host/sun-nav-v1.4.3.zip?sharecode=L6MHTSDGZ2 |

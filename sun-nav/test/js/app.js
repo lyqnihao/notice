@@ -1,9 +1,9 @@
-/* ===== Sun Nav 导航页逻辑 v1.4.6-test.3（日历翻页 · 时钟精简 · 农历月份 · 测试版） ===== */
+/* ===== Sun Nav 导航页逻辑 v1.4.7（农历干支生肖 · 英文月份 · 标题双行农历跟随翻页） ===== */
 (function () {
 'use strict';
 
 /* ---------- 版本号（侧栏底部展示，修改时同步 README / data.js 头部注释） ---------- */
-var APP_VERSION = 'v1.4.6-test.3';
+var APP_VERSION = 'v1.4.7';
 /* 重置后保留的固定功能分组名 */
 var TOOL_GROUP_TITLE = '功能工具';
 
@@ -1781,7 +1781,7 @@ function buildWidget(item) {
     card.innerHTML =
       '<div class="widget calclock">' +
         '<div class="widget-body">' +
-          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span><span id="calclock-dow" class="dow"></span></div>' +
+          '<div class="clock"><span id="calclock-time">00:00:00</span><span class="sec"></span></div>' +
           '<div class="cal-nav">' +
             '<button type="button" class="cal-nav-btn" data-cal-nav="-12" title="上一年">«</button>' +
             '<button type="button" class="cal-nav-btn" data-cal-nav="-1" title="上一月">‹</button>' +
@@ -1886,6 +1886,9 @@ function probeSites() {
 
 
 /* ---------- 农历与节假日（内置精简算法，1900-2100，数据经 lunar-javascript 交叉验证） ---------- */
+/* 英文月份全词：用于日历标题，帮助记忆完整拼写（不用三字母简称） */
+var MONTH_EN = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
 var LUNAR_INFO = [
   0x4bd8, 0x4ae0, 0xa570, 0x54d5, 0xd260, 0xd950, 0x16554, 0x56a0, 0x9ad0, 0x55d2,
   0x4ae0, 0xa5b6, 0xa4d0, 0xd250, 0x1d255, 0xb540, 0xd6a0, 0xada2, 0x95b0, 0x14977,
@@ -1921,6 +1924,17 @@ function cnDay(d) {
   return '廿' + CN_DIGITS[d - 20];
 }
 function cnMonth(m) { return m === 1 ? '正' : (m <= 10 ? CN_DIGITS[m] : (m === 11 ? '冬' : '腊')); }
+/* 农历年的干支 + 生肖：如 2026 → 丙午马。以农历年（正月为界）为准 */
+var GAN = ['甲','乙','丙','丁','戊','己','庚','辛','壬','癸'];
+var ZHI = ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥'];
+var ZODIAC = ['鼠','牛','虎','兔','龙','蛇','马','羊','猴','鸡','狗','猪'];
+function ganzhiYear(lunarY) {
+  var i = lunarY - 4;
+  var g = GAN[((i % 10) + 10) % 10];
+  var z = ZHI[((i % 12) + 12) % 12];
+  var zodiac = ZODIAC[((i % 12) + 12) % 12];
+  return g + z + zodiac;   // 如 丙午马
+}
 function solarToLunar(y, m, d) {
   if (y < 1900 || y > 2100) return null;
   var offset = Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(1900, 0, 31)) / 86400000);
@@ -2006,8 +2020,6 @@ function clTick() {
   var h = pad(now.getHours()), m = pad(now.getMinutes()), s = pad(now.getSeconds());
   var t = document.getElementById('calclock-time');
   if (t) t.textContent = h + ':' + m + ':' + s;
-  var dow = document.getElementById('calclock-dow');
-  if (dow) dow.textContent = '周' + '日一二三四五六'.charAt(now.getDay());
   var cal = document.getElementById('calclock-cal');
   /* 翻页查看其它月份时，时钟 tick 不把日历拉回当月；仅在查看当月且跨日时刷新 */
   var viewY = clViewY === null ? now.getFullYear() : clViewY;
@@ -2026,11 +2038,15 @@ function renderCalendar(cal, viewDate) {
   cal.dataset.month = viewDate.getMonth();
   var titleEl = cal.parentNode.querySelector('.cal-title');
   if (titleEl) {
-    var vm = solarToLunar(viewDate.getFullYear(), viewDate.getMonth() + 1, 15);
-    var lunarTxt = vm ? ('农历' + (vm.isLeap ? '闰' : '') + cnMonth(vm.month) + '月') : '';
-    titleEl.innerHTML = viewDate.getFullYear() + '年' + (viewDate.getMonth() + 1) + '月' +
-      (lunarTxt ? ' <span class="cal-lunar">' + lunarTxt + '</span>' : '') +
-      (viewKey === realKey ? '' : ' <span class="cal-nonmonth">非本月</span>');
+    /* 第一行：公历年月 + 英文月份全词 + 非本月标记；第二行：查看月的农历（跟随翻页） */
+    var lv = solarToLunar(viewDate.getFullYear(), viewDate.getMonth() + 1, 15);
+    var lunarText = lv ? ('农历' + ganzhiYear(lv.year) + cnMonth(lv.month) + '月') : '';
+    titleEl.innerHTML =
+      '<span class="cal-title-solar">' + viewDate.getFullYear() + '年' + (viewDate.getMonth() + 1) + '月' +
+        ' <span class="cal-month-en">' + MONTH_EN[viewDate.getMonth()] + '</span>' +
+        (viewKey === realKey ? '' : ' <span class="cal-nonmonth">非本月</span>') +
+      '</span>' +
+      '<span class="cal-title-lunar">' + lunarText + '</span>';
   }
   var y = viewDate.getFullYear(), m = viewDate.getMonth();
   var startDow = new Date(y, m, 1).getDay();
